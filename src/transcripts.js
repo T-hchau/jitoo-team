@@ -1,7 +1,7 @@
 // Transcript helpers (Claude Code writes one JSON object per line).
-import { readFile } from 'node:fs/promises';
+import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 
 export const PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 
@@ -44,6 +44,99 @@ export function isTranscriptPath(path, projectsDir = PROJECTS_DIR) {
   if (typeof path !== 'string' || !path.endsWith('.jsonl')) return false;
   const full = resolve(path);
   return full.startsWith(resolve(projectsDir) + sep);
+}
+
+const UUID_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i;
+const HEAD_BYTES = 64 * 1024;
+const TITLE_CHARS = 100;
+
+/** Claude Code's folder name for a project: every non-alphanumeric character becomes '-'. */
+export function projectDirName(cwd) {
+  return cwd.replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+/** Text of a user message, or null for tool results, meta entries and command wrappers. */
+function promptText(entry) {
+  if (entry?.type !== 'user' || entry.isMeta) return null;
+  const content = entry.message?.content;
+  const text = typeof content === 'string'
+    ? content
+    : Array.isArray(content) ? content.find((b) => b?.type === 'text')?.text : null;
+  if (typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.startsWith('<')) return null; // <command-name>, <local-command-stdout>, caveats…
+  return trimmed;
+}
+
+/**
+ * Summarize the start of a transcript: its cwd and first real prompt.
+ * Only the first lines matter, so callers pass just the file's head.
+ */
+export function summarizeHead(text) {
+  let cwd = null;
+  let title = null;
+  for (const line of text.split('\n')) {
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue; // includes the cut-off last line of the head
+    }
+    if (!cwd && typeof entry?.cwd === 'string') cwd = entry.cwd;
+    if (!title) title = promptText(entry);
+    if (cwd && title) break;
+  }
+  if (title && title.length > TITLE_CHARS) title = `${title.slice(0, TITLE_CHARS - 1)}…`;
+  return { cwd, title };
+}
+
+async function readHead(file) {
+  const fh = await open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await fh.read({ buffer: Buffer.alloc(HEAD_BYTES), position: 0 });
+    return buffer.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
+ * Past sessions started in `cwd`, newest first: [{ sessionId, title, mtime }].
+ * Looks in the project's folder, then keeps only transcripts whose recorded cwd matches
+ * (so folder-name collisions such as "a-b" vs "a/b" are filtered out). Sessions without a
+ * real prompt are skipped.
+ */
+export async function listSessions(cwd, { projectsDir = PROJECTS_DIR, limit = 30 } = {}) {
+  const dir = join(projectsDir, projectDirName(cwd));
+  let names;
+  try {
+    names = (await readdir(dir)).filter((n) => UUID_FILE.test(n));
+  } catch {
+    return [];
+  }
+  const withTimes = await Promise.all(names.map(async (name) => {
+    try {
+      return { name, mtime: (await stat(join(dir, name))).mtimeMs };
+    } catch {
+      return null;
+    }
+  }));
+  const newest = withTimes.filter(Boolean).sort((a, b) => b.mtime - a.mtime);
+
+  const out = [];
+  for (const { name, mtime } of newest) {
+    if (out.length >= limit) break;
+    let head;
+    try {
+      head = await readHead(join(dir, name));
+    } catch {
+      continue;
+    }
+    const { cwd: recorded, title } = summarizeHead(head);
+    if (recorded !== cwd || !title) continue;
+    out.push({ sessionId: basename(name, '.jsonl'), title, mtime: new Date(mtime).toISOString() });
+  }
+  return out;
 }
 
 /** Token totals for a transcript file, or null if it can't be read. */

@@ -34,6 +34,21 @@ body { display: flex; flex-direction: column; }
 }
 
 .new-session input.resume-id { flex: 0 1 260px; }
+.new-session button.secondary { background: none; color: var(--text); border: 1px solid var(--border); }
+.history {
+  display: flex; flex-direction: column; max-height: 40vh; overflow: auto;
+  padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--panel); font-size: 13px;
+  color: var(--muted);
+}
+.history[hidden] { display: none; }
+.history-row {
+  display: flex; gap: 14px; padding: 5px 8px; text-align: left; cursor: pointer;
+  background: none; border: 0; border-radius: 4px; color: var(--text); font: inherit;
+}
+.history-row:hover:not(:disabled) { background: var(--term); }
+.history-row:disabled { color: var(--muted); cursor: default; }
+.history-when { flex: 0 0 130px; color: var(--muted); }
+.history-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dormant {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 6px 14px; border-bottom: 1px solid var(--border); font-size: 12px;

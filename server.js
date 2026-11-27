@@ -12,7 +12,7 @@ import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { Registry } from './src/registry.js';
-import { PROJECTS_DIR, transcriptUsage } from './src/transcripts.js';
+import { PROJECTS_DIR, listSessions, transcriptUsage } from './src/transcripts.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
 import { statuslineSource } from './src/status/sources/statusline.js';
@@ -151,6 +151,15 @@ export function startServer({
       sendJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'no such session' });
     },
     'GET /api/dormant': (req, res) => sendJson(res, 200, dormant()),
+    // Past Claude sessions for a folder (for the resume picker).
+    'GET /api/history': async (req, res, url) => {
+      const cwd = url.searchParams.get('cwd');
+      const problem = validateCwd(cwd);
+      if (problem) return sendJson(res, 400, { error: problem });
+      const running = new Set(manager.list().filter((s) => !s.exited).map((s) => store.pane(s.id).claudeSessionId));
+      const sessions = await listSessions(cwd, { projectsDir });
+      sendJson(res, 200, sessions.map((s) => ({ ...s, running: running.has(s.sessionId) })));
+    },
     'DELETE /api/dormant': (req, res, url) => {
       const id = url.searchParams.get('id');
       const ok = !manager.info(id) && registry.remove(id);

@@ -10,6 +10,8 @@ const formError = document.getElementById('form-error');
 const accountEl = document.getElementById('account');
 const dormantEl = document.getElementById('dormant');
 const resumeInput = document.getElementById('resume-id');
+const historyEl = document.getElementById('history');
+const historyToggle = document.getElementById('history-toggle');
 
 const panes = new Map();
 let socket;
@@ -70,6 +72,52 @@ function renderDormant(list) {
     return chip;
   }));
   dormantEl.hidden = list.length === 0;
+}
+
+/** "today 14:05", "yesterday 09:12", or "Nov 20 16:40". */
+function when(iso) {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0) return `today ${time}`;
+  if (days === 1) return `yesterday ${time}`;
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+async function showHistory() {
+  const cwd = cwdInput.value.trim();
+  historyEl.hidden = false;
+  historyEl.textContent = 'Loading…';
+  const res = await fetch(`/api/history?cwd=${encodeURIComponent(cwd)}`);
+  const list = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    historyEl.textContent = list.error ?? `error ${res.status}`;
+    return;
+  }
+  if (list.length === 0) {
+    historyEl.textContent = `No past sessions for ${cwd}.`;
+    return;
+  }
+  historyEl.replaceChildren(...list.map((s) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'history-row';
+    row.disabled = s.running;
+    row.title = s.running ? 'Already open in a pane' : `Resume session ${s.sessionId}`;
+    const t = document.createElement('span');
+    t.className = 'history-when';
+    t.textContent = when(s.mtime);
+    const title = document.createElement('span');
+    title.className = 'history-title';
+    title.textContent = s.running ? `${s.title} (open)` : s.title;
+    row.append(t, title);
+    row.addEventListener('click', async () => {
+      const error = await startSession({ cwd, resumeId: s.sessionId });
+      if (error) formError.textContent = error;
+      else historyEl.hidden = true;
+    });
+    return row;
+  }));
 }
 
 async function closePane(pane) {
@@ -135,6 +183,15 @@ form.addEventListener('submit', async (e) => {
   }
   localStorage.setItem('claude-team:last-cwd', cwd);
   resumeInput.value = '';
+});
+
+historyToggle.addEventListener('click', () => {
+  formError.textContent = '';
+  if (historyEl.hidden) showHistory();
+  else historyEl.hidden = true;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') historyEl.hidden = true;
 });
 
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';

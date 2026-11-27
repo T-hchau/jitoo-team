@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server.js';
 import { catLauncher, tempRegistryFile } from './helpers.js';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { projectDirName } from '../src/transcripts.js';
 
 const SID = '11111111-2222-3333-4444-555555555555';
 
@@ -87,6 +91,31 @@ test('a new Claude session id from hooks (e.g. after /clear) updates the registr
     assert.equal(app.registry.get(pane.id).claudeSessionId, SID);
   } finally {
     await app.close();
+  }
+});
+
+test('GET /api/history lists past sessions and marks the ones already open', async () => {
+  const projects = await mkdtemp(join(tmpdir(), 'ct-hist-'));
+  const app = await startServer({ port: 0, launcher: catLauncher, registryFile: tempRegistryFile(), projectsDir: projects });
+  const c = client(app);
+  try {
+    const dir = join(projects, projectDirName('/tmp'));
+    await mkdir(dir);
+    await writeFile(join(dir, `${SID}.jsonl`), JSON.stringify({ type: 'user', cwd: '/tmp', message: { content: 'hello' } }));
+
+    let list = await c.get('/api/history?cwd=/tmp');
+    assert.deepEqual(list.map((s) => [s.sessionId, s.title, s.running]), [[SID, 'hello', false]]);
+
+    const pane = await (await c.post('/api/sessions', { cwd: '/tmp', resumeId: SID })).json();
+    await c.report(pane.id, { hook_event_name: 'SessionStart', session_id: SID });
+    list = await c.get('/api/history?cwd=/tmp');
+    assert.equal(list[0].running, true);
+
+    const bad = await fetch(`http://127.0.0.1:${app.port}/api/history?cwd=relative`);
+    assert.equal(bad.status, 400);
+  } finally {
+    await app.close();
+    await rm(projects, { recursive: true, force: true });
   }
 });
 
