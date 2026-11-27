@@ -5,6 +5,7 @@ import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
 import { renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
 import { setupZoom, termFontSize } from './zoom.js';
 import { renderMap } from './map.js';
+import { pickFolder } from './folder-picker.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -283,15 +284,10 @@ browseBtn.addEventListener('click', async () => {
   formError.textContent = '';
   browseBtn.disabled = true;
   try {
-    const res = await fetch('/api/pick-folder', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ defaultDir: cwdInput.value.trim() || undefined }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) formError.textContent = body.error ?? `error ${res.status}`;
-    else if (body.path) {
-      cwdInput.value = body.path;
+    const result = await pickFolder(cwdInput.value.trim());
+    if (result.error) formError.textContent = result.error;
+    else if (result.path) {
+      cwdInput.value = result.path;
       form.querySelector('button[type=submit]').focus();
     }
   } finally {

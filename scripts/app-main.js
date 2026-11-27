@@ -10,10 +10,13 @@ const STYLE = 1 | 2 | 4 | 8; // titled | closable | miniaturizable | resizable
 const BACKING_BUFFERED = 2;
 const RESIZE_WITH_WINDOW = 2 | 16; // width sizable | height sizable
 
+const MODAL_OK = 1; // NSModalResponseOK
+
 // Keep references so nothing is garbage-collected while the app runs.
 let window;
 let webView;
 let windowDelegate;
+let folderPicker;
 
 ObjC.registerSubclass({
   name: 'ClaudeTeamWindowDelegate',
@@ -23,6 +26,37 @@ ObjC.registerSubclass({
     'windowWillClose:': { types: ['void', ['id']], implementation: () => $.NSApp.terminate(null) },
   },
 });
+
+// "Browse…" in the page posts to window.webkit.messageHandlers.pickFolder. Showing the system
+// panel from this already-running app is instant, unlike spawning osascript from the server.
+ObjC.registerSubclass({
+  name: 'ClaudeTeamFolderPicker',
+  protocols: ['WKScriptMessageHandler'],
+  methods: {
+    'userContentController:didReceiveScriptMessage:': {
+      types: ['void', ['id', 'id']],
+      implementation: (controller, message) => showFolderPanel(ObjC.unwrap(message.body)),
+    },
+  },
+});
+
+function showFolderPanel(defaultDir) {
+  let path = null;
+  try {
+    const panel = $.NSOpenPanel.openPanel;
+    panel.canChooseFiles = false;
+    panel.canChooseDirectories = true;
+    panel.canCreateDirectories = true;
+    panel.allowsMultipleSelection = false;
+    panel.message = 'Choose a project folder for Claude';
+    panel.prompt = 'Choose';
+    if (typeof defaultDir === 'string' && defaultDir.startsWith('/')) panel.directoryURL = $.NSURL.fileURLWithPath(defaultDir);
+    if (panel.runModal === MODAL_OK) path = ObjC.unwrap(panel.URL.path);
+  } finally {
+    // Always answer, so the page's Browse button never stays stuck.
+    webView.evaluateJavaScriptCompletionHandler(`window.claudeTeamFolderPicked?.(${JSON.stringify(path)})`, null);
+  }
+}
 
 function menuWith(title, items) {
   const menu = $.NSMenu.alloc.initWithTitle(title);
@@ -53,7 +87,14 @@ function openWindow() {
   windowDelegate = $.ClaudeTeamWindowDelegate.alloc.init;
   window.delegate = windowDelegate;
 
-  webView = $.WKWebView.alloc.initWithFrameConfiguration(frame, $.WKWebViewConfiguration.alloc.init);
+  const config = $.WKWebViewConfiguration.alloc.init;
+  try {
+    folderPicker = $.ClaudeTeamFolderPicker.alloc.init;
+    config.userContentController.addScriptMessageHandlerName(folderPicker, 'pickFolder');
+  } catch (e) {
+    // No native picker: the page falls back to the server's osascript picker.
+  }
+  webView = $.WKWebView.alloc.initWithFrameConfiguration(frame, config);
   webView.autoresizingMask = RESIZE_WITH_WINDOW;
   window.contentView = webView;
   webView.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString(URL)));
