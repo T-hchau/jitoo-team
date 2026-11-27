@@ -8,23 +8,41 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="mark" viewBox="0 0 18 18">
+      <rect x="1" y="1" width="7" height="7" rx="2" style="fill:var(--working)"/>
+      <rect x="10" y="1" width="7" height="7" rx="2" style="fill:var(--line)"/>
+      <rect x="1" y="10" width="7" height="7" rx="2" style="fill:var(--line)"/>
+      <rect x="10" y="10" width="7" height="7" rx="2" style="fill:var(--line)"/>
+    </symbol>
+  </svg>
   <header class="topbar">
-    <h1>Claude Team</h1>
+    <div class="brand">
+      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+      <h1>Claude Team</h1>
+    </div>
     <form id="new-session" class="new-session">
-      <input id="cwd" name="cwd" list="recent-projects" placeholder="Project folder — Browse… or pick a recent one" autocomplete="off" spellcheck="false" required>
+      <input id="cwd" name="cwd" list="recent-projects" placeholder="Project folder: browse or pick a recent one" autocomplete="off" spellcheck="false" required>
       <datalist id="recent-projects"></datalist>
-      <button type="button" id="browse" class="secondary">Browse…</button>
-      <input id="resume-id" name="resumeId" class="resume-id" placeholder="session id to resume (optional)" autocomplete="off" spellcheck="false">
-      <button type="submit">Start session</button>
-      <button type="button" id="history-toggle" class="secondary">History</button>
-      <span id="form-error" class="error" role="alert"></span>
+      <button type="button" id="browse" class="btn ghost">Browse…</button>
+      <input id="resume-id" name="resumeId" class="resume-id" placeholder="Resume by session id" autocomplete="off" spellcheck="false">
+      <button type="button" id="history-toggle" class="btn ghost" aria-expanded="false" title="Past sessions for this folder">History</button>
+      <button type="submit" class="btn primary">Start session</button>
     </form>
+    <span id="form-error" class="error" role="alert"></span>
+    <button type="button" id="attention" class="attention" hidden title="Jump to the next session waiting for you"></button>
     <span id="account" class="account"></span>
-    <span id="server-status" class="muted">connecting…</span>
+    <span id="server-status" class="conn">connecting</span>
   </header>
   <section id="history" class="history" aria-label="Past sessions" hidden></section>
-  <nav id="dormant" class="dormant" aria-label="Resumable sessions"></nav>
-  <main id="grid"></main>
+  <nav id="dormant" class="dormant" aria-label="Paused sessions" hidden></nav>
+  <main id="grid">
+    <div class="empty-state">
+      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+      <h2>No sessions running</h2>
+      <p>Pick a project folder above and press <kbd>Start session</kbd>. Open as many as you like; they tile side by side.</p>
+    </div>
+  </main>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

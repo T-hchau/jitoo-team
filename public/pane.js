@@ -3,6 +3,25 @@ import { Terminal } from '/vendor/xterm/lib/xterm.mjs';
 import { FitAddon } from '/vendor/addon-fit/lib/addon-fit.mjs';
 import { PANE_WIDGETS, renderWidgets } from './widgets.js';
 
+const HEAD_WIDGETS = PANE_WIDGETS.filter((w) => w.slot === 'head');
+const STRIP_WIDGETS = PANE_WIDGETS.filter((w) => w.slot !== 'head');
+
+const TERM_THEME = {
+  background: '#0f1720',
+  foreground: '#dce6ee',
+  cursor: '#5cc8e8',
+  cursorAccent: '#0f1720',
+  selectionBackground: '#2a4a63',
+  black: '#1f2c3a', brightBlack: '#56697c',
+  red: '#ee6e73', brightRed: '#ff8f93',
+  green: '#8fc9a3', brightGreen: '#aee0bf',
+  yellow: '#f2b544', brightYellow: '#ffd07a',
+  blue: '#6aa8f0', brightBlue: '#94c3ff',
+  magenta: '#c49af0', brightMagenta: '#dcbcff',
+  cyan: '#5cc8e8', brightCyan: '#8fe0f7',
+  white: '#c5d1dc', brightWhite: '#f2f6f9',
+};
+
 export class Pane {
   /**
    * @param {{ id: string, cwd: string }} session
@@ -20,6 +39,8 @@ export class Pane {
     this.el.innerHTML = `
       <header class="pane-head">
         <span class="pane-title"></span>
+        <span class="pane-path"></span>
+        <span class="pane-status"></span>
         <button class="pane-resume" type="button" hidden>↻ Resume</button>
         <button class="pane-close" type="button" title="Close session" aria-label="Close session">×</button>
       </header>
@@ -27,7 +48,9 @@ export class Pane {
       <footer class="pane-strip"></footer>`;
     this.el.querySelector('.pane-title').textContent = session.cwd.split('/').filter(Boolean).pop() ?? '/';
     this.el.querySelector('.pane-title').title = session.cwd;
+    this.el.querySelector('.pane-path').textContent = session.cwd.replace(/^\/Users\/[^/]+/, '~');
     this.stripEl = this.el.querySelector('.pane-strip');
+    this.statusEl = this.el.querySelector('.pane-status');
     // Stopping a running session takes two clicks (× then "Stop?"): no browser confirm() needed,
     // which a native app window can't show.
     const closeBtn = this.el.querySelector('.pane-close');
@@ -50,10 +73,11 @@ export class Pane {
 
     this.term = new Terminal({
       cursorBlink: true,
-      fontFamily: 'ui-monospace, Menlo, monospace',
+      fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace",
       fontSize: 13,
+      lineHeight: 1.15,
       scrollback: 5000,
-      theme: { background: '#0d0f12' },
+      theme: TERM_THEME,
     });
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
@@ -94,13 +118,27 @@ export class Pane {
   update(state) {
     this.state = state;
     this.el.dataset.status = state.status ?? '';
-    renderWidgets(this.stripEl, PANE_WIDGETS, state);
+    renderWidgets(this.statusEl, HEAD_WIDGETS, state);
+    renderWidgets(this.stripEl, STRIP_WIDGETS, state);
     this.#syncResume();
   }
 
   /** Resume is offered once the process has exited and we know which conversation it was. */
   #syncResume() {
     this.resumeBtn.hidden = !(this.exited && this.state.claudeSessionId);
+  }
+
+  get needsInput() {
+    return this.state.status === 'needs-input' && !this.exited;
+  }
+
+  /** Bring this pane into view, focus its terminal and flash its border once. */
+  reveal() {
+    this.el.scrollIntoView({ block: 'nearest' });
+    this.term.focus();
+    this.el.classList.remove('flash');
+    void this.el.offsetWidth; // restart the animation
+    this.el.classList.add('flash');
   }
 
   destroy() {

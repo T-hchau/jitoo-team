@@ -1,4 +1,6 @@
-// Dashboard widgets. Each is { id, render(state) → string | null } returning plain text.
+// Dashboard widgets. Each is { id, render(state) → string | null } returning plain text,
+// plus optional { meter(state) → 0–100 | null } to draw a small gauge next to the text,
+// and optional { slot: 'head' } to show it in the pane header instead of the strip.
 // Add a widget by appending to a list; nothing else needs to change.
 
 const STATUS_LABELS = {
@@ -14,12 +16,17 @@ const STATUS_LABELS = {
 export const PANE_WIDGETS = [
   {
     id: 'status',
+    slot: 'head',
     render: (s) => {
       const label = STATUS_LABELS[s.status] ?? s.status ?? null;
       return s.status === 'exited' && s.exitCode !== null && s.exitCode !== undefined ? `${label} (${s.exitCode})` : label;
     },
   },
-  { id: 'context', render: (s) => (typeof s.contextPct === 'number' ? `ctx ${Math.round(s.contextPct)}%` : null) },
+  {
+    id: 'context',
+    render: (s) => (typeof s.contextPct === 'number' ? `ctx ${Math.round(s.contextPct)}%` : null),
+    meter: (s) => s.contextPct,
+  },
   { id: 'tokens', render: (s) => (s.tokens ? formatTokens(s.tokens) : null) },
   { id: 'model', render: (s) => s.model ?? null },
 ];
@@ -58,6 +65,7 @@ const limitWidget = (id, label, key) => ({
     const reset = formatReset(l.resetsAt);
     return `${label} ${Math.round(l.usedPct)}%${reset ? ` (${reset})` : ''}`;
   },
+  meter: (a) => a[key]?.usedPct,
 });
 
 /** Widgets shown in the top bar (account-wide: the same for every session). */
@@ -66,15 +74,35 @@ export const ACCOUNT_WIDGETS = [
   limitWidget('seven-day', '7d', 'sevenDay'),
 ];
 
-/** Render widgets into a container as <span class="widget widget-{id}">. */
+/** Meter colour band: calm below 70%, warn below 90%, high above. */
+export function meterLevel(pct) {
+  return pct >= 90 ? 'high' : pct >= 70 ? 'warn' : 'ok';
+}
+
+function meterEl(pct) {
+  const bar = document.createElement('span');
+  bar.className = 'meter';
+  bar.dataset.level = meterLevel(pct);
+  const fill = document.createElement('i');
+  fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  bar.append(fill);
+  return bar;
+}
+
+/** Render widgets into a container as <span class="widget widget-{id}">, with a gauge when the widget has one. */
 export function renderWidgets(container, widgets, state) {
+  const s = state ?? {};
   container.replaceChildren(
     ...widgets.flatMap((w) => {
-      const text = w.render(state ?? {});
+      const text = w.render(s);
       if (text === null || text === undefined || text === '') return [];
       const span = document.createElement('span');
       span.className = `widget widget-${w.id}`;
-      span.textContent = text;
+      const label = document.createElement('span');
+      label.textContent = text;
+      span.append(label);
+      const pct = w.meter?.(s);
+      if (typeof pct === 'number' && Number.isFinite(pct)) span.append(meterEl(pct));
       return [span];
     }),
   );

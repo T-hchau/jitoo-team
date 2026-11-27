@@ -14,6 +14,7 @@ const historyEl = document.getElementById('history');
 const historyToggle = document.getElementById('history-toggle');
 const browseBtn = document.getElementById('browse');
 const recentList = document.getElementById('recent-projects');
+const attentionBtn = document.getElementById('attention');
 
 const panes = new Map();
 let socket;
@@ -116,7 +117,7 @@ async function showHistory() {
     row.addEventListener('click', async () => {
       const error = await startSession({ cwd, resumeId: s.sessionId });
       if (error) formError.textContent = error;
-      else historyEl.hidden = true;
+      else setHistoryOpen(false);
     });
     return row;
   }));
@@ -141,6 +142,29 @@ function removePane(id) {
   panes.get(id)?.destroy();
   panes.delete(id);
   layout();
+  syncAttention();
+}
+
+/** Show "N need you" in the top bar and the window title while any pane waits on the user. */
+function syncAttention() {
+  const waiting = [...panes.values()].filter((p) => p.needsInput).length;
+  attentionBtn.hidden = waiting === 0;
+  attentionBtn.textContent = waiting === 1 ? '1 needs you' : `${waiting} need you`;
+  document.title = waiting ? `(${waiting}) Claude Team` : 'Claude Team';
+}
+
+// Each click jumps to the next waiting pane, cycling through them in grid order.
+let attentionCursor = -1;
+attentionBtn.addEventListener('click', () => {
+  const waiting = [...panes.values()].filter((p) => p.needsInput);
+  if (waiting.length === 0) return;
+  attentionCursor = (attentionCursor + 1) % waiting.length;
+  waiting[attentionCursor].reveal();
+});
+
+function setConn(state, text) {
+  statusEl.dataset.state = state;
+  statusEl.textContent = text;
 }
 
 const onMessage = {
@@ -152,22 +176,28 @@ const onMessage = {
   replay: ({ id, data }) => panes.get(id)?.write(data),
   created: ({ session }) => addPane(session),
   output: ({ id, data }) => panes.get(id)?.write(data),
-  exit: ({ id }) => panes.get(id)?.markExited(),
+  exit: ({ id }) => {
+    panes.get(id)?.markExited();
+    syncAttention();
+  },
   removed: ({ id }) => removePane(id),
-  status: ({ id, state }) => panes.get(id)?.update(state),
+  status: ({ id, state }) => {
+    panes.get(id)?.update(state);
+    syncAttention();
+  },
   account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
   dormant: ({ list }) => renderDormant(list),
 };
 
 function connect() {
   socket = new WebSocket(`ws://${location.host}/ws`);
-  socket.onopen = () => { statusEl.textContent = 'connected'; };
+  socket.onopen = () => setConn('live', 'live');
   socket.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     onMessage[msg.type]?.(msg);
   };
   socket.onclose = () => {
-    statusEl.textContent = 'disconnected — retrying…';
+    setConn('down', 'offline, reconnecting');
     setTimeout(connect, 1500);
   };
 }
@@ -218,13 +248,17 @@ browseBtn.addEventListener('click', async () => {
 });
 cwdInput.addEventListener('focus', loadRecentProjects);
 
+function setHistoryOpen(open) {
+  historyToggle.setAttribute('aria-expanded', String(open));
+  if (open) showHistory();
+  else historyEl.hidden = true;
+}
 historyToggle.addEventListener('click', () => {
   formError.textContent = '';
-  if (historyEl.hidden) showHistory();
-  else historyEl.hidden = true;
+  setHistoryOpen(historyEl.hidden);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') historyEl.hidden = true;
+  if (e.key === 'Escape') setHistoryOpen(false);
 });
 
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';

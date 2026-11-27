@@ -4,7 +4,7 @@ import { StatusStore, INITIAL_PANE } from '../src/status/store.js';
 import { hooksSource, notificationNeedsInput } from '../src/status/sources/hooks.js';
 import { ptySource } from '../src/status/sources/pty.js';
 import { statuslineSource } from '../src/status/sources/statusline.js';
-import { ACCOUNT_WIDGETS, PANE_WIDGETS, compact, formatReset } from '../public/widgets.js';
+import { ACCOUNT_WIDGETS, PANE_WIDGETS, compact, formatReset, meterLevel } from '../public/widgets.js';
 import { tokensSource } from '../src/status/sources/tokens.js';
 
 test('compact number formatting', () => {
@@ -77,6 +77,16 @@ test('account widgets show — until data arrives', () => {
   assert.deepEqual(render(ACCOUNT_WIDGETS, { fiveHour: { usedPct: 41.6 }, sevenDay: { usedPct: 18 } }), {
     'five-hour': '5h 42%', 'seven-day': '7d 18%',
   });
+});
+
+test('gauges: context and limits expose a percentage, status sits in the pane header', () => {
+  const byId = (list) => Object.fromEntries(list.map((w) => [w.id, w]));
+  assert.equal(byId(PANE_WIDGETS).context.meter({ contextPct: 71.6 }), 71.6);
+  assert.equal(byId(PANE_WIDGETS).context.meter({}), undefined);
+  assert.equal(byId(ACCOUNT_WIDGETS)['five-hour'].meter({ fiveHour: { usedPct: 42 } }), 42);
+  assert.equal(byId(ACCOUNT_WIDGETS)['seven-day'].meter({}), undefined);
+  assert.equal(byId(PANE_WIDGETS).status.slot, 'head');
+  assert.deepEqual([0, 69.9, 70, 89.9, 90, 100].map(meterLevel), ['ok', 'ok', 'warn', 'warn', 'high', 'high']);
 });
 
 test('formatReset handles seconds, ms, ISO, today vs other day, and junk', () => {
