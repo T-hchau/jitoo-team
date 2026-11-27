@@ -25,9 +25,12 @@ fi
 
 [[ "${1:-}" == "--no-open" ]] && { echo "Claude Team is running at $URL"; exit 0; }
 
-# A new tab in the running Chrome (Chrome starts if needed); default browser if no Chrome.
-if [[ -d "$CHROME" ]]; then
-  open -a "$CHROME" "$URL"
+# An app window (no tabs or address bar) in the Chrome that is already running: launching the
+# Chrome binary again hands the request to the running Chrome instead of starting a second copy.
+# If Chrome isn't running, this starts it. Default browser if there is no Chrome.
+if [[ -x "$CHROME/Contents/MacOS/Google Chrome" ]]; then
+  nohup "$CHROME/Contents/MacOS/Google Chrome" --app="$URL" > /dev/null 2>&1 < /dev/null &
+  disown
 else
   open "$URL"
 fi
