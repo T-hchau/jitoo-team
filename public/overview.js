@@ -1,0 +1,232 @@
+// Overview: session cards grouped by what they need from you, plus summary stats.
+// Pure helpers (lanes, summaries, durations, sparkline maths) are exported for tests;
+// render* functions build DOM and are only called in the browser.
+import { compact } from './widgets.js';
+
+/**
+ * Lanes, most urgent first. `pick` lists which state fields describe the session best in that
+ * lane, in order of preference. Add a lane (or reorder) here; nothing else needs to change.
+ */
+export const LANES = [
+  { id: 'needs', label: 'Needs you', pill: 'Needs you', statuses: ['needs-input'], verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'Nothing is waiting on you.' },
+  { id: 'done', label: 'Done, your turn', pill: 'Done', statuses: ['idle'], verb: 'Finished', pick: ['prompt', 'current'], empty: 'No finished sessions.' },
+  { id: 'working', label: 'Working', pill: 'Working', statuses: ['working', 'starting'], verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'Nothing running right now.' },
+  { id: 'stopped', label: 'Stopped', pill: 'Stopped', statuses: ['exited', 'ended'], verb: 'Last asked', pick: ['prompt'], empty: 'No stopped sessions.' },
+];
+const FALLBACK_LANE = LANES.find((l) => l.id === 'working');
+
+/** Which lane a session belongs in. A dead process is "stopped" whatever its last status. */
+export function laneOf(state, exited = false) {
+  if (exited) return LANES.find((l) => l.id === 'stopped');
+  return LANES.find((l) => l.statuses.includes(state?.status)) ?? FALLBACK_LANE;
+}
+
+const FIELDS = {
+  current: (s) => s.tasks?.current,
+  activity: (s) => s.activity,
+  prompt: (s) => (s.lastPrompt ? `“${s.lastPrompt}”` : null),
+};
+
+/** { verb, text } describing the session for its lane, or null when nothing is known yet. */
+export function summaryOf(state, lane) {
+  for (const key of lane.pick) {
+    const text = FIELDS[key](state ?? {});
+    if (text) return { verb: lane.verb, text };
+  }
+  return null;
+}
+
+/** 42 → "42s", 600 → "10m", 5400 → "1h 30m", 90000 → "1d 1h". */
+export function formatDuration(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
+}
+
+/** SVG polyline points for values in a w×h box; '' when there are fewer than two values. */
+export function sparkPoints(values, w, h, pad = 1.5) {
+  if (!Array.isArray(values) || values.length < 2) return '';
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min || 1;
+  const step = (w - pad * 2) / (values.length - 1);
+  return values
+    .map((v, i) => `${(pad + i * step).toFixed(1)},${(h - pad - ((v - min) / span) * (h - pad * 2)).toFixed(1)}`)
+    .join(' ');
+}
+
+/** Sessions grouped by lane, every lane in LANES order: [{ lane, items }]. */
+export function groupByLane(sessions) {
+  return LANES.map((lane) => ({ lane, items: sessions.filter((s) => laneOf(s.state, s.exited) === lane) }));
+}
+
+/** Latest total tokens of a session (the last sparkline point), or 0. */
+export const tokensOf = (state) => state?.tokenHistory?.at(-1) ?? 0;
+
+// ── DOM ────────────────────────────────────────────────────────────────
+
+const SVG = 'http://www.w3.org/2000/svg';
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function svg(tag, attrs) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+/** Time-in-state label; kept fresh by tickDurations(). */
+function since(state) {
+  const span = el('span', 'since');
+  if (state.statusSince) span.dataset.since = state.statusSince;
+  return span;
+}
+
+/** Refresh every "for 3m" label under root. */
+export function tickDurations(root, now = Date.now()) {
+  for (const node of root.querySelectorAll('[data-since]')) node.textContent = formatDuration(now - Number(node.dataset.since));
+}
+
+function ring(pct) {
+  const r = 15;
+  const c = 2 * Math.PI * r;
+  const wrap = el('span', 'ring');
+  wrap.title = 'Context window used';
+  const box = svg('svg', { viewBox: '0 0 36 36', 'aria-hidden': 'true' });
+  box.append(svg('circle', { cx: 18, cy: 18, r, class: 'ring-track' }));
+  const level = pct >= 90 ? 'high' : pct >= 70 ? 'warn' : 'ok';
+  box.append(svg('circle', {
+    cx: 18, cy: 18, r, class: `ring-fill ring-${level}`,
+    'stroke-dasharray': `${((Math.min(100, pct) / 100) * c).toFixed(1)} ${c.toFixed(1)}`,
+  }));
+  wrap.append(box, el('span', 'ring-label', `${Math.round(pct)}% context`));
+  return wrap;
+}
+
+function spark(values) {
+  const points = sparkPoints(values, 96, 26);
+  const wrap = el('span', 'spark');
+  wrap.title = 'Tokens used over time';
+  if (points) {
+    const box = svg('svg', { viewBox: '0 0 96 26', 'aria-hidden': 'true' });
+    box.append(svg('polyline', { points }));
+    wrap.append(box);
+  }
+  wrap.append(el('span', 'spark-label', `${compact(tokensOf({ tokenHistory: values }))} tokens`));
+  return wrap;
+}
+
+function card(session, onOpen) {
+  const { state } = session;
+  const lane = laneOf(state, session.exited);
+  const node = el('article', `card lane-${lane.id}`);
+  node.tabIndex = 0;
+  node.setAttribute('role', 'button');
+  node.dataset.id = session.id;
+  node.setAttribute('aria-label', `Open ${session.name}`);
+  node.addEventListener('click', () => onOpen(session.id));
+  node.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onOpen(session.id);
+    }
+  });
+
+  const head = el('header', 'card-head');
+  const title = el('div', 'card-title');
+  title.append(el('h3', '', session.name), el('span', 'card-path', session.cwd.replace(/^\/Users\/[^/]+/, '~')));
+  const pill = el('span', 'pill');
+  pill.append(el('span', '', lane.pill), since(state));
+  head.append(title, pill);
+  node.append(head);
+
+  const summary = summaryOf(state, lane);
+  const body = el('p', 'card-summary');
+  if (summary) body.append(el('span', 'card-verb', summary.verb), document.createTextNode(` ${summary.text}`));
+  else body.append(el('span', 'card-verb', 'Starting up…'));
+  node.append(body);
+
+  if (state.tasks?.total) {
+    const { done, total } = state.tasks;
+    const progress = el('div', 'progress');
+    const bar = el('span', 'progress-bar');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', String(total));
+    bar.setAttribute('aria-valuenow', String(done));
+    const fill = el('i');
+    fill.style.width = `${(done / total) * 100}%`;
+    bar.append(fill);
+    progress.append(bar, el('span', 'progress-label', `${done} of ${total} tasks`));
+    node.append(progress);
+  }
+
+  const foot = el('footer', 'card-foot');
+  if (typeof state.contextPct === 'number') foot.append(ring(state.contextPct));
+  if (state.tokenHistory?.length) foot.append(spark(state.tokenHistory));
+  if (state.model) foot.append(el('span', 'card-model', state.model));
+  if (foot.childElementCount) node.append(foot);
+  return node;
+}
+
+/** One column per lane, cards inside. Keeps keyboard focus on the same card across re-renders. */
+export function renderCards(container, sessions, onOpen) {
+  const focusedId = container.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  container.replaceChildren(...groupByLane(sessions).map(({ lane, items }) => {
+    const section = el('section', `lane lane-${lane.id}`);
+    const h = el('h2', 'lane-title');
+    h.append(el('span', '', lane.label), el('span', 'lane-count', String(items.length)));
+    const list = el('div', 'lane-cards');
+    if (items.length) list.append(...items.map((s) => card(s, onOpen)));
+    else list.append(el('p', 'lane-empty', lane.empty));
+    section.append(h, list);
+    return section;
+  }));
+  if (focusedId) container.querySelector(`[data-id="${CSS.escape(focusedId)}"]`)?.focus();
+  tickDurations(container);
+}
+
+/** Header stats: one tile per lane, a stacked bar of the same split, and total tokens. */
+export function renderSummary(container, sessions) {
+  const counts = new Map(groupByLane(sessions).map((g) => [g.lane.id, g.items.length]));
+  const total = sessions.length;
+  const tiles = el('div', 'stat-tiles');
+  const bar = el('div', 'stack-bar');
+  for (const lane of LANES) {
+    const n = counts.get(lane.id);
+    const tile = el('div', `stat lane-${lane.id}${n ? '' : ' zero'}`);
+    tile.append(el('strong', '', String(n)), el('span', '', lane.label));
+    tiles.append(tile);
+    if (n) {
+      const seg = el('i', `lane-${lane.id}`);
+      seg.style.flexGrow = String(n);
+      seg.title = `${lane.label}: ${n}`;
+      bar.append(seg);
+    }
+  }
+  const tokens = el('div', 'stat stat-tokens');
+  tokens.append(el('strong', '', compact(sessions.reduce((sum, s) => sum + tokensOf(s.state), 0))), el('span', '', 'tokens in open sessions'));
+  tiles.append(tokens);
+  container.replaceChildren(tiles, bar);
+  container.hidden = total === 0;
+}
+
+/** One dot per session in the 1:1 view, to jump straight to another session. */
+export function renderSwitcher(container, sessions, activeId, onOpen) {
+  container.replaceChildren(...sessions.map((s) => {
+    const lane = laneOf(s.state, s.exited);
+    const b = el('button', `switch lane-${lane.id}${s.id === activeId ? ' active' : ''}`);
+    b.type = 'button';
+    b.title = `${s.name}: ${lane.pill}`;
+    b.append(el('i'), el('span', '', s.name));
+    b.addEventListener('click', () => onOpen(s.id));
+    return b;
+  }));
+}

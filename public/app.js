@@ -1,8 +1,16 @@
-// Page entry: one WebSocket for all panes, a form to start sessions, an auto-sized grid.
+// Page entry: one WebSocket for all sessions, a form to start them, the overview of session cards,
+// and the 1:1 view that shows one session's terminal full screen.
 import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
+import { renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
 
-const grid = document.getElementById('grid');
+const overviewEl = document.getElementById('overview');
+const focusEl = document.getElementById('focus');
+const cardsEl = document.getElementById('cards');
+const summaryEl = document.getElementById('summary');
+const switcherEl = document.getElementById('switcher');
+const termsEl = document.getElementById('terms');
+const backBtn = document.getElementById('back');
 const statusEl = document.getElementById('server-status');
 const form = document.getElementById('new-session');
 const cwdInput = document.getElementById('cwd');
@@ -25,13 +33,41 @@ const conn = {
   },
 };
 
-/** Near-square grid: 1 → 1×1, 2 → 2×1, 3–4 → 2×2, 5–6 → 3×2, … */
-function layout() {
-  const n = Math.max(panes.size, 1);
-  const cols = Math.ceil(Math.sqrt(n));
-  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-  grid.style.gridTemplateRows = `repeat(${Math.ceil(n / cols)}, minmax(0, 1fr))`;
-  grid.classList.toggle('empty', panes.size === 0);
+/** Id of the session shown 1:1, or null while the overview is shown. */
+let openId = null;
+
+const sessions = () => [...panes.values()].map((p) => ({ id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited }));
+
+/** Redraw everything derived from session state: cards, stats, switcher, attention. */
+function render() {
+  const list = sessions();
+  renderSummary(summaryEl, list);
+  renderCards(cardsEl, list, openSession);
+  renderSwitcher(switcherEl, list, openId, openSession);
+  overviewEl.classList.toggle('empty', list.length === 0);
+  syncAttention();
+}
+
+/** Show one session full screen. Every terminal stays mounted so output keeps streaming. */
+function openSession(id) {
+  const pane = panes.get(id);
+  if (!pane) return;
+  openId = id;
+  history.replaceState(null, '', `#session=${encodeURIComponent(id)}`);
+  for (const p of panes.values()) p.setActive(p === pane);
+  overviewEl.hidden = true;
+  focusEl.hidden = false;
+  renderSwitcher(switcherEl, sessions(), openId, openSession);
+  pane.reveal();
+}
+
+function showOverview() {
+  const was = openId;
+  openId = null;
+  history.replaceState(null, '', location.pathname);
+  focusEl.hidden = true;
+  overviewEl.hidden = false;
+  if (was) cardsEl.querySelector(`[data-id="${CSS.escape(was)}"]`)?.focus();
 }
 
 /** Start (or resume) a session. Returns an error message, or null on success. */
@@ -43,7 +79,8 @@ async function startSession(body) {
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) return json.error ?? `error ${res.status}`;
-  addPane(json).term.focus(); // 'created' may also arrive; addPane ignores duplicates
+  addPane(json); // 'created' may also arrive; addPane ignores duplicates
+  openSession(json.id);
   return null;
 }
 
@@ -132,17 +169,17 @@ function addPane(session) {
   if (panes.has(session.id)) return panes.get(session.id);
   const pane = new Pane(session, conn, { onClose: closePane, onResume: resumePane });
   panes.set(session.id, pane);
-  grid.append(pane.el);
-  layout();
+  termsEl.append(pane.el);
   pane.mount();
+  render();
   return pane;
 }
 
 function removePane(id) {
   panes.get(id)?.destroy();
   panes.delete(id);
-  layout();
-  syncAttention();
+  if (openId === id) showOverview();
+  render();
 }
 
 /** Show "N need you" in the top bar and the window title while any pane waits on the user. */
@@ -153,13 +190,13 @@ function syncAttention() {
   document.title = waiting ? `(${waiting}) Claude Team` : 'Claude Team';
 }
 
-// Each click jumps to the next waiting pane, cycling through them in grid order.
+// Each click opens the next waiting session 1:1, cycling through them.
 let attentionCursor = -1;
 attentionBtn.addEventListener('click', () => {
   const waiting = [...panes.values()].filter((p) => p.needsInput);
   if (waiting.length === 0) return;
   attentionCursor = (attentionCursor + 1) % waiting.length;
-  waiting[attentionCursor].reveal();
+  openSession(waiting[attentionCursor].id);
 });
 
 function setConn(state, text) {
@@ -170,20 +207,23 @@ function setConn(state, text) {
 const onMessage = {
   // Sent on every (re)connect: rebuild from the server's truth, then replay output.
   sessions: ({ list }) => {
+    // A reload or reconnect keeps you in the session you had open.
+    const wanted = openId ?? new URLSearchParams(location.hash.slice(1)).get('session');
     for (const id of [...panes.keys()]) removePane(id);
     list.forEach(addPane);
+    if (wanted && panes.has(wanted)) openSession(wanted);
   },
   replay: ({ id, data }) => panes.get(id)?.write(data),
   created: ({ session }) => addPane(session),
   output: ({ id, data }) => panes.get(id)?.write(data),
   exit: ({ id }) => {
     panes.get(id)?.markExited();
-    syncAttention();
+    render();
   },
   removed: ({ id }) => removePane(id),
   status: ({ id, state }) => {
     panes.get(id)?.update(state);
-    syncAttention();
+    render();
   },
   account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
   dormant: ({ list }) => renderDormant(list),
@@ -261,7 +301,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') setHistoryOpen(false);
 });
 
+backBtn.addEventListener('click', showOverview);
+setInterval(() => tickDurations(document.body), 1000);
+
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';
-layout();
+render();
 connect();
 loadRecentProjects();

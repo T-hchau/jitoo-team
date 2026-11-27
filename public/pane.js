@@ -46,7 +46,8 @@ export class Pane {
       </header>
       <div class="pane-term"></div>
       <footer class="pane-strip"></footer>`;
-    this.el.querySelector('.pane-title').textContent = session.cwd.split('/').filter(Boolean).pop() ?? '/';
+    this.name = session.cwd.split('/').filter(Boolean).pop() ?? '/';
+    this.el.querySelector('.pane-title').textContent = this.name;
     this.el.querySelector('.pane-title').title = session.cwd;
     this.el.querySelector('.pane-path').textContent = session.cwd.replace(/^\/Users\/[^/]+/, '~');
     this.stripEl = this.el.querySelector('.pane-strip');
@@ -93,7 +94,6 @@ export class Pane {
     this.resizeObserver = new ResizeObserver(() => this.refit());
     this.resizeObserver.observe(this.el);
     this.refit();
-    this.term.focus();
   }
 
   refit() {
@@ -132,9 +132,14 @@ export class Pane {
     return this.state.status === 'needs-input' && !this.exited;
   }
 
-  /** Bring this pane into view, focus its terminal and flash its border once. */
+  /** Only the active pane is visible in the 1:1 view; the rest stay mounted behind it. */
+  setActive(active) {
+    this.el.classList.toggle('active', active);
+  }
+
+  /** Fit to the now-visible view, focus the terminal and flash the border once. */
   reveal() {
-    this.el.scrollIntoView({ block: 'nearest' });
+    this.refit();
     this.term.focus();
     this.el.classList.remove('flash');
     void this.el.offsetWidth; // restart the animation

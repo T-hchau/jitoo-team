@@ -35,14 +35,25 @@
     <span id="server-status" class="conn">connecting</span>
   </header>
   <section id="history" class="history" aria-label="Past sessions" hidden></section>
-  <nav id="dormant" class="dormant" aria-label="Paused sessions" hidden></nav>
-  <main id="grid">
-    <div class="empty-state">
-      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
-      <h2>No sessions running</h2>
-      <p>Pick a project folder above and press <kbd>Start session</kbd>. Open as many as you like; they tile side by side.</p>
-    </div>
-  </main>
+  <div class="stage">
+    <main id="overview" class="layer overview">
+      <section id="summary" class="summary" aria-label="Summary" hidden></section>
+      <div id="cards" class="lanes"></div>
+      <nav id="dormant" class="dormant" aria-label="Paused sessions" hidden></nav>
+      <div class="empty-state">
+        <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+        <h2>No sessions running</h2>
+        <p>Pick a project folder above and press <kbd>Start session</kbd>. Each session gets a card here; click it to talk to it.</p>
+      </div>
+    </main>
+    <section id="focus" class="layer focus" aria-label="Session" hidden>
+      <div class="focus-bar">
+        <button type="button" id="back" class="btn ghost back">← Overview</button>
+        <div id="switcher" class="switcher" aria-label="Switch session"></div>
+      </div>
+      <div id="terms" class="terms"></div>
+    </section>
+  </div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
