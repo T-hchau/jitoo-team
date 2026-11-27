@@ -20,6 +20,23 @@ export function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+/** Read and parse a JSON request body, capped at `limit` bytes. */
+export async function readJson(req, limit = 64 * 1024) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw Object.assign(new Error('body too large'), { status: 413 });
+    chunks.push(chunk);
+  }
+  if (size === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('invalid JSON'), { status: 400 });
+  }
+}
+
 /** Map a URL path to a file under one of the static roots, or null if it escapes them. */
 export function resolveStatic(urlPath, mounts) {
   let decoded;

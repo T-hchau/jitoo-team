@@ -6,7 +6,7 @@ import { startServer } from '../server.js';
 import { resolveStatic } from '../src/http.js';
 
 let app;
-before(async () => { app = await startServer({ port: 0, token: 'test-token' }); });
+before(async () => { app = await startServer({ port: 0, token: 'test-token', command: '/bin/cat' }); });
 after(() => app.close());
 
 /** Raw request so we can set Host/Origin freely. */
@@ -80,6 +80,47 @@ test('resolveStatic never escapes its root', () => {
   assert.equal(resolveStatic('/%2e%2e/etc/passwd', mounts), null);
   assert.equal(resolveStatic('/a%00.js', mounts), null);
   assert.equal(resolveStatic('/x', [{ prefix: '/vendor/', dir: '/srv/v' }]), null, 'no mount matches');
+});
+
+test('serves the xterm vendor files', async () => {
+  const js = await call({ path: '/vendor/xterm/lib/xterm.mjs' });
+  assert.equal(js.status, 200);
+  assert.match(js.headers['content-type'], /javascript/);
+  assert.equal((await call({ path: '/vendor/addon-fit/lib/addon-fit.mjs' })).status, 200);
+  assert.equal((await call({ path: '/vendor/xterm/../../ws/package.json' })).status, 404);
+});
+
+const json = (body) => ({ 'content-type': 'application/json', origin: `http://127.0.0.1:${app.port}`, body });
+
+test('POST /api/sessions starts a session in a valid folder', async () => {
+  const { body, ...headers } = json(JSON.stringify({ cwd: '/tmp' }));
+  const res = await call({ method: 'POST', path: '/api/sessions', headers, body });
+  assert.equal(res.status, 201);
+  const session = JSON.parse(res.body);
+  assert.equal(session.cwd, '/tmp');
+  assert.equal(session.exited, false);
+  assert.ok(app.manager.info(session.id));
+  app.manager.remove(session.id);
+});
+
+test('POST /api/sessions rejects bad folders and bad JSON', async () => {
+  for (const [payload, error] of [
+    [{ cwd: 'relative/path' }, 'folder must be an absolute path'],
+    [{ cwd: '/definitely/not/here' }, 'folder does not exist'],
+    [{ cwd: '/etc/hosts' }, 'not a folder'],
+    [{}, 'folder is required'],
+  ]) {
+    const { body, ...headers } = json(JSON.stringify(payload));
+    const res = await call({ method: 'POST', path: '/api/sessions', headers, body });
+    assert.equal(res.status, 400, JSON.stringify(payload));
+    assert.equal(JSON.parse(res.body).error, error);
+  }
+  const { body, ...headers } = json('{not json');
+  assert.equal((await call({ method: 'POST', path: '/api/sessions', headers, body })).status, 400);
+});
+
+test('startServer refuses to start without a command', async () => {
+  await assert.rejects(startServer({ port: 0, command: null }), /not found on PATH/);
 });
 
 test('does not listen on a LAN interface', async () => {

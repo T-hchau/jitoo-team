@@ -1,0 +1,116 @@
+// SessionManager: owns the PTY processes. One entry per pane.
+// Emits 'output' (id, data) and 'exit' (id, exitCode).
+import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const pty = require('node-pty');
+
+/**
+ * node-pty's prebuilt macOS `spawn-helper` can be published without its execute bit,
+ * which makes every spawn fail with "posix_spawnp failed". Fix it once, at startup.
+ */
+export function ensureSpawnHelperExecutable() {
+  if (process.platform !== 'darwin') return;
+  const root = dirname(dirname(require.resolve('node-pty')));
+  const candidates = [
+    join(root, 'build', 'Release', 'spawn-helper'),
+    join(root, 'prebuilds', `darwin-${process.arch}`, 'spawn-helper'),
+  ];
+  for (const file of candidates) {
+    try {
+      const { mode } = statSync(file);
+      if ((mode & 0o111) === 0) chmodSync(file, mode | 0o755);
+    } catch {
+      // Missing candidate: node-pty uses the other location.
+    }
+  }
+}
+
+export class SessionManager extends EventEmitter {
+  #sessions = new Map();
+  #spawn;
+
+  /** @param {{ spawn?: typeof pty.spawn }} [opts]  spawn is injectable for tests */
+  constructor({ spawn = pty.spawn } = {}) {
+    super();
+    this.#spawn = spawn;
+  }
+
+  /**
+   * Start a process in a PTY.
+   * @param {{ command: string, args?: string[], cwd: string, env?: object, cols?: number, rows?: number }} opts
+   * @returns {{ id: string, cwd: string, command: string }}
+   */
+  create({ command, args = [], cwd, env = process.env, cols = 120, rows = 32 }) {
+    const id = randomUUID();
+    const proc = this.#spawn(command, args, {
+      name: 'xterm-256color',
+      cwd,
+      cols,
+      rows,
+      env: { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    });
+    const session = { id, cwd, command, proc, exited: false, exitCode: null };
+    this.#sessions.set(id, session);
+
+    proc.onData((data) => this.emit('output', id, data));
+    proc.onExit(({ exitCode }) => {
+      session.exited = true;
+      session.exitCode = exitCode;
+      this.emit('exit', id, exitCode);
+    });
+    return this.info(id);
+  }
+
+  /** Public view of a session (no process handle), or null. */
+  info(id) {
+    const s = this.#sessions.get(id);
+    return s ? { id: s.id, cwd: s.cwd, command: s.command, exited: s.exited, exitCode: s.exitCode } : null;
+  }
+
+  list() {
+    return [...this.#sessions.keys()].map((id) => this.info(id));
+  }
+
+  /** @returns {boolean} false if the session is unknown or has exited */
+  write(id, data) {
+    const s = this.#live(id);
+    if (!s || typeof data !== 'string') return false;
+    s.proc.write(data);
+    return true;
+  }
+
+  resize(id, cols, rows) {
+    const s = this.#live(id);
+    if (!s || !validSize(cols) || !validSize(rows)) return false;
+    s.proc.resize(cols, rows);
+    return true;
+  }
+
+  /** Stop the process (if running) and forget the session. */
+  remove(id) {
+    const s = this.#sessions.get(id);
+    if (!s) return false;
+    if (!s.exited) s.proc.kill();
+    this.#sessions.delete(id);
+    return true;
+  }
+
+  /** Kill everything (server shutdown). */
+  removeAll() {
+    for (const id of [...this.#sessions.keys()]) this.remove(id);
+  }
+
+  #live(id) {
+    const s = this.#sessions.get(id);
+    return s && !s.exited ? s : null;
+  }
+}
+
+function validSize(n) {
+  return Number.isInteger(n) && n > 0 && n <= 1000;
+}

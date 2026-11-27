@@ -1,0 +1,57 @@
+// WebSocket bridge: one socket per browser tab, multiplexing all panes.
+// Server → client: {type:'sessions', list} | {type:'output', id, data} | {type:'exit', id, exitCode}
+// Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows}
+import { WebSocketServer } from 'ws';
+import { isAllowedHost, isAllowedOrigin } from './guard.js';
+
+export const WS_PATH = '/ws';
+
+/** Upgrades are browser-only: Host and Origin must both be ours. */
+export function upgradeAllowed(headers, port) {
+  return isAllowedHost(headers.host, port) && isAllowedOrigin(headers.origin, port);
+}
+
+/**
+ * @param {import('node:http').Server} server
+ * @param {{ manager: import('./sessions.js').SessionManager, getPort: () => number }} deps
+ */
+export function attachWebSocket(server, { manager, getPort }) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+
+  server.on('upgrade', (req, socket, head) => {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    if (pathname !== WS_PATH || !upgradeAllowed(req.headers, getPort())) {
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+  });
+
+  const broadcast = (msg) => {
+    const text = JSON.stringify(msg);
+    for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(text);
+  };
+
+  const handlers = {
+    input: (msg) => manager.write(msg.id, msg.data),
+    resize: (msg) => manager.resize(msg.id, msg.cols, msg.rows),
+  };
+
+  wss.on('connection', (ws) => {
+    ws.send(JSON.stringify({ type: 'sessions', list: manager.list() }));
+    ws.on('message', (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return; // ignore garbage
+      }
+      handlers[msg?.type]?.(msg);
+    });
+  });
+
+  manager.on('output', (id, data) => broadcast({ type: 'output', id, data }));
+  manager.on('exit', (id, exitCode) => broadcast({ type: 'exit', id, exitCode }));
+
+  return { wss, broadcast };
+}
