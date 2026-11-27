@@ -86,9 +86,9 @@ button, input { font: inherit; color: inherit; }
 .conn[data-state='down'] { color: var(--danger); }
 .conn[data-state='down']::before { background: var(--danger); }
 
-/* Zoom scales the chrome and the overview; terminals get a bigger font instead,
-   because CSS zoom on xterm breaks its mouse and selection maths. */
-.topbar, .history, .overview > *, .focus-bar { zoom: var(--zoom, 1); }
+/* Zoom changes text size only: the overview and history text (sized in em from here) and the
+   terminal font (set in JS). Bars, buttons, spacing, card widths and icons stay as they are. */
+.overview, .history { font-size: calc(13px * var(--zoom, 1)); }
 .zoom { display: flex; align-items: center; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
 .zoom .btn { padding: 4px 8px; }
 .zoom-level { min-width: 46px; font-variant-numeric: tabular-nums; }
@@ -127,7 +127,7 @@ button, input { font: inherit; color: inherit; }
 }
 .chip:hover { border-style: solid; color: var(--text); }
 .chip button {
-  background: none; border: 0; cursor: pointer; font-size: 12px; padding: 2px 6px; border-radius: 999px;
+  background: none; border: 0; cursor: pointer; font-size: inherit; padding: 2px 6px; border-radius: 999px;
 }
 .chip button:first-of-type { color: var(--working); font-weight: 600; }
 .chip button:hover { background: var(--raise); }
@@ -233,10 +233,10 @@ button, input { font: inherit; color: inherit; }
 .map-title { margin: 0 0 6px; font-size: 1em; font-weight: 600; }
 .map { display: block; width: 100%; max-height: 340px; }
 .map-edge line { stroke: var(--line); stroke-width: 1.5; }
-.map-edge text { fill: var(--muted); font-size: 11px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.map-edge text { fill: var(--muted); font-size: calc(11px * var(--zoom, 1)); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
 .map-node circle { fill: var(--lane); stroke: var(--bg); stroke-width: 3; }
 .map-node.no-session circle { fill: var(--bg); stroke: var(--line); stroke-width: 2; }
-.map-node text { fill: var(--text); font-size: 12px; font-weight: 600; text-anchor: middle; }
+.map-node text { fill: var(--text); font-size: calc(12px * var(--zoom, 1)); font-weight: 600; text-anchor: middle; }
 .map-node.no-session text { fill: var(--muted); font-weight: 500; }
 .map-node[role='button'] { cursor: pointer; }
 .map-node[role='button']:hover circle, .map-node:focus-visible circle { stroke: var(--text); }
