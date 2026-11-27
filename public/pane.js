@@ -6,20 +6,21 @@ import { PANE_WIDGETS, renderWidgets } from './widgets.js';
 const HEAD_WIDGETS = PANE_WIDGETS.filter((w) => w.slot === 'head');
 const STRIP_WIDGETS = PANE_WIDGETS.filter((w) => w.slot !== 'head');
 
+// Matches the "night shift" palette in style.css.
 const TERM_THEME = {
-  background: '#0f1720',
-  foreground: '#dce6ee',
-  cursor: '#5cc8e8',
-  cursorAccent: '#0f1720',
-  selectionBackground: '#2a4a63',
-  black: '#1f2c3a', brightBlack: '#56697c',
-  red: '#ee6e73', brightRed: '#ff8f93',
-  green: '#8fc9a3', brightGreen: '#aee0bf',
-  yellow: '#f2b544', brightYellow: '#ffd07a',
-  blue: '#6aa8f0', brightBlue: '#94c3ff',
-  magenta: '#c49af0', brightMagenta: '#dcbcff',
-  cyan: '#5cc8e8', brightCyan: '#8fe0f7',
-  white: '#c5d1dc', brightWhite: '#f2f6f9',
+  background: '#14112b',
+  foreground: '#f4f0ff',
+  cursor: '#ffd45c',
+  cursorAccent: '#14112b',
+  selectionBackground: '#433c7a',
+  black: '#2a2553', brightBlack: '#7f77ad',
+  red: '#ff7a6b', brightRed: '#ff9e93',
+  green: '#5ee8b5', brightGreen: '#8ff2cd',
+  yellow: '#ffd45c', brightYellow: '#ffe394',
+  blue: '#7aa7ff', brightBlue: '#a3c2ff',
+  magenta: '#ff6fa3', brightMagenta: '#ff9cc2',
+  cyan: '#62d8f0', brightCyan: '#95e7f7',
+  white: '#d9d3f2', brightWhite: '#ffffff',
 };
 
 export class Pane {

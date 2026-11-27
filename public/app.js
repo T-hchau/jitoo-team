@@ -6,6 +6,7 @@ import { renderCards, renderSummary, renderSwitcher, tickDurations } from './ove
 import { setupZoom, termFontSize } from './zoom.js';
 import { renderMap } from './map.js';
 import { pickFolder } from './folder-picker.js';
+import { botMarkup } from './bot.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -52,6 +53,7 @@ function render() {
   renderSwitcher(switcherEl, list, openId, openSession);
   renderMap(mapEl, connections, list, openSession);
   mapEl.hidden = list.length === 0 && connections.length === 0;
+  cardsEl.hidden = list.length === 0; // the napping bot says it better than four empty columns
   overviewEl.classList.toggle('empty', list.length === 0);
   syncAttention();
 }
@@ -333,6 +335,7 @@ setupZoom({
 });
 setInterval(() => tickDurations(document.body), 1000);
 
+document.getElementById('empty-bot').innerHTML = botMarkup('stopped', 250); // a napping bot
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';
 render();
 connect();

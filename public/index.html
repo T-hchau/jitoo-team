@@ -9,11 +9,13 @@
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="mark" viewBox="0 0 18 18">
-      <rect x="1" y="1" width="7" height="7" rx="2" style="fill:var(--working)"/>
-      <rect x="10" y="1" width="7" height="7" rx="2" style="fill:var(--line)"/>
-      <rect x="1" y="10" width="7" height="7" rx="2" style="fill:var(--line)"/>
-      <rect x="10" y="10" width="7" height="7" rx="2" style="fill:var(--line)"/>
+    <symbol id="mark" viewBox="0 0 32 32">
+      <line x1="16" y1="2.5" x2="16" y2="8" style="stroke:#c9a23a;stroke-width:2;stroke-linecap:round"/>
+      <circle cx="16" cy="3" r="2.6" style="fill:var(--attn)"/>
+      <rect x="3" y="8" width="26" height="21" rx="8" style="fill:var(--working)"/>
+      <rect x="7" y="12" width="18" height="12" rx="5" style="fill:var(--ink)"/>
+      <circle cx="12.5" cy="17.5" r="2" style="fill:var(--idle)"/>
+      <circle cx="19.5" cy="17.5" r="2" style="fill:var(--idle)"/>
     </symbol>
   </svg>
   <header class="topbar">
@@ -47,9 +49,9 @@
       <nav id="dormant" class="dormant" aria-label="Paused sessions" hidden></nav>
       <section id="map" class="map-section" aria-label="Project map" hidden></section>
       <div class="empty-state">
-        <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
-        <h2>No sessions running</h2>
-        <p>Pick a project folder above and press <kbd>Start session</kbd>. Each session gets a card here; click it to talk to it.</p>
+        <div id="empty-bot"></div>
+        <h2>No bots on shift</h2>
+        <p>Pick a project folder above and press <kbd>Start session</kbd> to put a bot to work. Click a bot's card to talk to it.</p>
       </div>
     </main>
     <section id="focus" class="layer focus" aria-label="Session" hidden>

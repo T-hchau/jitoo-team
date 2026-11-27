@@ -1,6 +1,7 @@
 // Project map: projects as nodes (coloured by their most urgent session), connections as lines.
 // buildGraph and layoutCircle are pure; renderMap draws the SVG in the browser.
 import { LANES, laneOf } from './overview.js';
+import { botMarkup, hueFor } from './bot.js';
 
 const trimSlash = (p) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
 const nameOf = (p) => p.split('/').filter(Boolean).pop() ?? '/';
@@ -97,8 +98,17 @@ export function renderMap(container, connections, sessions, onOpen) {
     const { x, y } = pos.get(n.path);
     const g = svg('g', { class: `map-node ${n.lane ? `lane-${n.lane.id}` : 'no-session'}`, transform: `translate(${x} ${y})` });
     g.append(svg('title', {}, n.lane ? `${n.path}\n${n.lane.pill}. Click to open.` : `${n.path}\nNo session running`));
-    g.append(svg('circle', { r: 11 }));
-    g.append(svg('text', { y: 28 }, n.name));
+    if (n.lane) {
+      // The project's own bot, in the same pose and colour as its card.
+      const holder = svg('g', { class: 'map-bot' });
+      holder.innerHTML = botMarkup(n.lane.id, hueFor(n.path)); // constant shapes only, no user text
+      const bot = holder.firstElementChild;
+      for (const [k, v] of Object.entries({ x: -33, y: -46, width: 66, height: 55 })) bot.setAttribute(k, v);
+      g.append(holder);
+    } else {
+      g.append(svg('circle', { r: 11 }));
+    }
+    g.append(svg('text', { y: 30 }, n.name));
     if (n.sessionId) {
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');

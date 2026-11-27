@@ -2,16 +2,17 @@
 // Pure helpers (lanes, summaries, durations, sparkline maths) are exported for tests;
 // render* functions build DOM and are only called in the browser.
 import { compact } from './widgets.js';
+import { botMarkup, hueFor } from './bot.js';
 
 /**
  * Lanes, most urgent first. `pick` lists which state fields describe the session best in that
  * lane, in order of preference. Add a lane (or reorder) here; nothing else needs to change.
  */
 export const LANES = [
-  { id: 'needs', label: 'Needs you', pill: 'Needs you', statuses: ['needs-input'], verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'Nothing is waiting on you.' },
-  { id: 'done', label: 'Done, your turn', pill: 'Done', statuses: ['idle'], verb: 'Finished', pick: ['prompt', 'current'], empty: 'No finished sessions.' },
-  { id: 'working', label: 'Working', pill: 'Working', statuses: ['working', 'starting'], verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'Nothing running right now.' },
-  { id: 'stopped', label: 'Stopped', pill: 'Stopped', statuses: ['exited', 'ended'], verb: 'Last asked', pick: ['prompt'], empty: 'No stopped sessions.' },
+  { id: 'needs', label: 'Needs you', pill: 'Needs you', statuses: ['needs-input'], verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'No bot is waiting on you.' },
+  { id: 'done', label: 'Your turn', pill: 'Done', statuses: ['idle'], verb: 'Finished', pick: ['prompt', 'current'], empty: 'No bot has finished yet.' },
+  { id: 'working', label: 'Working', pill: 'Working', statuses: ['working', 'starting'], verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'No bot is busy right now.' },
+  { id: 'stopped', label: 'Off duty', pill: 'Off duty', statuses: ['exited', 'ended'], verb: 'Last asked', pick: ['prompt'], empty: 'The whole crew is on shift.' },
 ];
 const FALLBACK_LANE = LANES.find((l) => l.id === 'working');
 
@@ -140,11 +141,13 @@ function card(session, onOpen) {
   });
 
   const head = el('header', 'card-head');
+  const bot = el('div', 'card-bot');
+  bot.innerHTML = botMarkup(lane.id, hueFor(session.cwd)); // constant shapes only, no user text
   const title = el('div', 'card-title');
-  title.append(el('h3', '', session.name), el('span', 'card-path', session.cwd.replace(/^\/Users\/[^/]+/, '~')));
   const pill = el('span', 'pill');
   pill.append(el('span', '', lane.pill), since(state));
-  head.append(title, pill);
+  title.append(el('h3', '', session.name), el('span', 'card-path', session.cwd.replace(/^\/Users\/[^/]+/, '~')), pill);
+  head.append(bot, title);
   node.append(head);
 
   const summary = summaryOf(state, lane);
@@ -202,7 +205,11 @@ export function renderSummary(container, sessions) {
   for (const lane of LANES) {
     const n = counts.get(lane.id);
     const tile = el('div', `stat lane-${lane.id}${n ? '' : ' zero'}`);
-    tile.append(el('strong', '', String(n)), el('span', '', lane.label));
+    const face = el('div', 'stat-bot');
+    face.innerHTML = botMarkup(lane.id, 250);
+    const text = el('div', 'stat-text');
+    text.append(el('strong', '', String(n)), el('span', '', lane.label));
+    tile.append(face, text);
     tiles.append(tile);
     if (n) {
       const seg = el('i', `lane-${lane.id}`);
@@ -212,7 +219,9 @@ export function renderSummary(container, sessions) {
     }
   }
   const tokens = el('div', 'stat stat-tokens');
-  tokens.append(el('strong', '', compact(sessions.reduce((sum, s) => sum + tokensOf(s.state), 0))), el('span', '', 'tokens in open sessions'));
+  const tokenText = el('div', 'stat-text');
+  tokenText.append(el('strong', '', compact(sessions.reduce((sum, s) => sum + tokensOf(s.state), 0))), el('span', '', 'tokens used by the crew'));
+  tokens.append(tokenText);
   tiles.append(tokens);
   container.replaceChildren(tiles, bar);
   container.hidden = total === 0;
