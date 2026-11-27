@@ -1,0 +1,15 @@
+{
+  "name": "claude-team",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local web dashboard to run and monitor several Claude Code sessions on one screen",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}
