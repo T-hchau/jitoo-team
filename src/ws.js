@@ -1,6 +1,7 @@
 // WebSocket bridge: one socket per browser tab, multiplexing all panes.
 // Server → client: {type:'sessions', list} | {type:'replay', id, data} | {type:'created', session}
 //                | {type:'output', id, data} | {type:'exit', id, exitCode} | {type:'removed', id}
+//                | {type:'status', id, state} | {type:'account', state}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
@@ -14,9 +15,9 @@ export function upgradeAllowed(headers, port) {
 
 /**
  * @param {import('node:http').Server} server
- * @param {{ manager: import('./sessions.js').SessionManager, getPort: () => number }} deps
+ * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore, getPort: () => number }} deps
  */
-export function attachWebSocket(server, { manager, getPort }) {
+export function attachWebSocket(server, { manager, store, getPort }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
@@ -41,9 +42,11 @@ export function attachWebSocket(server, { manager, getPort }) {
   wss.on('connection', (ws) => {
     const list = manager.list();
     ws.send(JSON.stringify({ type: 'sessions', list }));
+    ws.send(JSON.stringify({ type: 'account', state: store.account }));
     for (const s of list) {
       const data = manager.scrollback(s.id);
       if (data) ws.send(JSON.stringify({ type: 'replay', id: s.id, data }));
+      ws.send(JSON.stringify({ type: 'status', id: s.id, state: store.pane(s.id) }));
       manager.redraw(s.id);
     }
     ws.on('message', (raw) => {
@@ -61,6 +64,8 @@ export function attachWebSocket(server, { manager, getPort }) {
   manager.on('output', (id, data) => broadcast({ type: 'output', id, data }));
   manager.on('exit', (id, exitCode) => broadcast({ type: 'exit', id, exitCode }));
   manager.on('removed', (id) => broadcast({ type: 'removed', id }));
+  store.on('pane', (id, state) => broadcast({ type: 'status', id, state }));
+  store.on('account', (state) => broadcast({ type: 'account', state }));
 
   return { wss, broadcast };
 }

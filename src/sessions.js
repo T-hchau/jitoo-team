@@ -71,11 +71,11 @@ export class SessionManager extends EventEmitter {
 
   /**
    * Start a process in a PTY.
-   * @param {{ command: string, args?: string[], cwd: string, env?: object, cols?: number, rows?: number }} opts
+   * @param {{ id?: string, command: string, args?: string[], cwd: string, env?: object, cols?: number, rows?: number }} opts
    * @returns {{ id: string, cwd: string, command: string }}
    */
-  create({ command, args = [], cwd, env = process.env, cols = 120, rows = 32 }) {
-    const id = randomUUID();
+  create({ id = randomUUID(), command, args = [], cwd, env = process.env, cols = 120, rows = 32 }) {
+    if (this.#sessions.has(id)) throw new Error(`session ${id} already exists`);
     const proc = this.#spawn(command, args, {
       name: 'xterm-256color',
       cwd,

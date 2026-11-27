@@ -1,6 +1,32 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findOnPath, paneEnv, validateCwd } from '../src/launch.js';
+import { buildLaunch, buildPaneSettings, findOnPath, paneEnv, REPORTED_HOOKS, shellQuote, validateCwd } from '../src/launch.js';
+
+test('shellQuote survives spaces and quotes', () => {
+  assert.equal(shellQuote('/a b/c'), `'/a b/c'`);
+  assert.equal(shellQuote(`it's`), `'it'\\''s'`);
+});
+
+test('pane settings register report.js for every reported hook with absolute paths', () => {
+  const settings = buildPaneSettings({ nodePath: '/opt/node/bin/node', reportScript: '/My Code/bin/report.js' });
+  assert.deepEqual(Object.keys(settings.hooks), REPORTED_HOOKS);
+  for (const event of REPORTED_HOOKS) {
+    const [{ hooks: [h] }] = settings.hooks[event];
+    assert.equal(h.type, 'command');
+    assert.equal(h.command, `'/opt/node/bin/node' '/My Code/bin/report.js' hook`);
+  }
+  assert.equal(settings.statusLine, undefined, 'statusline is feature 5');
+});
+
+test('buildLaunch: session id, settings JSON and pane env', () => {
+  const settings = { hooks: {} };
+  const { args, env } = buildLaunch({
+    paneId: 'p1', sessionId: 's1', serverUrl: 'http://127.0.0.1:7420', token: 'tok', settings,
+    baseEnv: { PATH: '/bin', CLAUDECODE: '1' },
+  });
+  assert.deepEqual(args, ['--session-id', 's1', '--settings', '{"hooks":{}}']);
+  assert.deepEqual(env, { PATH: '/bin', CLAUDE_TEAM_URL: 'http://127.0.0.1:7420', CLAUDE_TEAM_TOKEN: 'tok', CLAUDE_TEAM_PANE: 'p1' });
+});
 
 test('paneEnv drops parent-session markers and keeps user config', () => {
   const env = paneEnv({

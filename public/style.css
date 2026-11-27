@@ -37,6 +37,14 @@ body { display: flex; flex-direction: column; }
   content: 'No sessions yet. Enter a project folder above and press “Start session”.';
   place-self: center; color: var(--muted); font-size: 14px;
 }
+.account { display: flex; gap: 14px; font-size: 13px; white-space: nowrap; }
+.widget { white-space: nowrap; }
+.pane-strip .widget + .widget::before { content: '·'; color: var(--muted); margin-right: 10px; }
+.pane[data-status='working'] .widget-status { color: #82aaff; }
+.pane[data-status='idle'] .widget-status { color: #c3e88d; }
+.pane[data-status='needs-input'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pane[data-status='needs-input'] .widget-status { color: var(--accent); font-weight: 600; }
+.pane[data-status='exited'] .widget-status, .pane[data-status='ended'] .widget-status { color: var(--muted); }
 .pane-close {
   margin-left: auto; background: none; border: 0; color: var(--muted);
   font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px;

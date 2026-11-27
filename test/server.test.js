@@ -4,9 +4,10 @@ import { request } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { startServer } from '../server.js';
 import { resolveStatic } from '../src/http.js';
+import { catLauncher } from './helpers.js';
 
 let app;
-before(async () => { app = await startServer({ port: 0, token: 'test-token', command: '/bin/cat' }); });
+before(async () => { app = await startServer({ port: 0, token: 'test-token', launcher: catLauncher }); });
 after(() => app.close());
 
 /** Raw request so we can set Host/Origin freely. */
@@ -119,8 +120,57 @@ test('POST /api/sessions rejects bad folders and bad JSON', async () => {
   assert.equal((await call({ method: 'POST', path: '/api/sessions', headers, body })).status, 400);
 });
 
-test('startServer refuses to start without a command', async () => {
-  await assert.rejects(startServer({ port: 0, command: null }), /not found on PATH/);
+test('startServer refuses to start when claude is not on PATH', async () => {
+  const saved = process.env.PATH;
+  process.env.PATH = '/nonexistent';
+  try {
+    await assert.rejects(startServer({ port: 0 }), /not found on PATH/);
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
+const report = (body, token = 'test-token') => {
+  const text = JSON.stringify(body);
+  return call({ method: 'POST', path: '/api/report', headers: { 'content-type': 'application/json', 'x-claude-team-token': token }, body: text });
+};
+
+test('POST /api/report updates pane status; needs the token and a known pane', async () => {
+  const { id } = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+  const hook = (hook_event_name, extra = {}) => report({ paneId: id, kind: 'hook', payload: { hook_event_name, session_id: 's1', ...extra } });
+
+  assert.equal((await hook('UserPromptSubmit')).status, 200);
+  assert.equal(app.store.pane(id).status, 'working');
+  await hook('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' });
+  assert.equal(app.store.pane(id).status, 'needs-input');
+  await hook('Stop');
+  assert.equal(app.store.pane(id).status, 'idle');
+  await hook('Notification', { notification_type: 'idle_prompt', message: 'Claude is waiting for your input' });
+  assert.equal(app.store.pane(id).status, 'idle', 'idle reminder does not flip to needs-input');
+  assert.equal(app.store.pane(id).claudeSessionId, 's1');
+
+  assert.equal((await report({ paneId: id, kind: 'hook', payload: { hook_event_name: 'Stop' } }, 'wrong')).status, 403);
+  // Same-origin browser requests are not enough for this endpoint.
+  const browser = await call({
+    method: 'POST', path: '/api/report',
+    headers: { origin: `http://127.0.0.1:${app.port}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ paneId: id, kind: 'hook', payload: {} }),
+  });
+  assert.equal(browser.status, 403);
+  assert.equal((await report({ paneId: 'nope', kind: 'hook', payload: { hook_event_name: 'Stop' } })).status, 404);
+  app.manager.remove(id);
+});
+
+test('PTY exit marks the pane exited', async () => {
+  const exited = new Promise((resolve) => {
+    const onExit = (exitId) => { if (exitId === id) { app.manager.off('exit', onExit); resolve(); } };
+    app.manager.on('exit', onExit);
+  });
+  const { id } = app.manager.create({ command: '/bin/sh', args: ['-c', 'exit 2'], cwd: '/tmp' });
+  await exited;
+  assert.deepEqual(app.store.pane(id), { status: 'exited', exitCode: 2 });
+  app.manager.remove(id);
+  assert.equal(app.store.pane(id).status, 'starting', 'state forgotten after removal');
 });
 
 test('does not listen on a LAN interface', async () => {

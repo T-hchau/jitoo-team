@@ -1,6 +1,7 @@
 // One pane = one xterm.js terminal bound to one server session.
 import { Terminal } from '/vendor/xterm/lib/xterm.mjs';
 import { FitAddon } from '/vendor/addon-fit/lib/addon-fit.mjs';
+import { PANE_WIDGETS, renderWidgets } from './widgets.js';
 
 export class Pane {
   /**
@@ -17,14 +18,12 @@ export class Pane {
     this.el.innerHTML = `
       <header class="pane-head">
         <span class="pane-title"></span>
-        <span class="pane-state muted"></span>
         <button class="pane-close" type="button" title="Close session" aria-label="Close session">×</button>
       </header>
       <div class="pane-term"></div>
       <footer class="pane-strip"></footer>`;
     this.el.querySelector('.pane-title').textContent = session.cwd.split('/').filter(Boolean).pop() ?? '/';
     this.el.querySelector('.pane-title').title = session.cwd;
-    this.stateEl = this.el.querySelector('.pane-state');
     this.stripEl = this.el.querySelector('.pane-strip');
     this.el.querySelector('.pane-close').addEventListener('click', () => onClose(this));
 
@@ -40,7 +39,7 @@ export class Pane {
     this.term.onData((data) => this.conn.send({ type: 'input', id: this.id, data }));
     this.term.onResize(({ cols, rows }) => this.conn.send({ type: 'resize', id: this.id, cols, rows }));
 
-    if (session.exited) this.markExited(session.exitCode);
+    if (session.exited) this.markExited();
   }
 
   /** Call after the element is in the DOM. */
@@ -64,10 +63,15 @@ export class Pane {
     this.term.write(data);
   }
 
-  markExited(exitCode) {
+  markExited() {
     this.exited = true;
     this.el.classList.add('exited');
-    this.stateEl.textContent = `exited (${exitCode ?? '?'})`;
+  }
+
+  /** New status/metrics from the server. */
+  update(state) {
+    this.el.dataset.status = state.status ?? '';
+    renderWidgets(this.stripEl, PANE_WIDGETS, state);
   }
 
   destroy() {

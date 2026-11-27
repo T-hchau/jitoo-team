@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer } from '../server.js';
 import { upgradeAllowed } from '../src/ws.js';
+import { catLauncher } from './helpers.js';
 
 let app;
-before(async () => { app = await startServer({ port: 0, token: 't', command: '/bin/cat' }); });
+before(async () => { app = await startServer({ port: 0, token: 't', launcher: catLauncher }); });
 after(() => app.close());
 
 const url = () => `ws://127.0.0.1:${app.port}/ws`;

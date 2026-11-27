@@ -1,11 +1,13 @@
 // Page entry: one WebSocket for all panes, a form to start sessions, an auto-sized grid.
 import { Pane } from './pane.js';
+import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
 
 const grid = document.getElementById('grid');
 const statusEl = document.getElementById('server-status');
 const form = document.getElementById('new-session');
 const cwdInput = document.getElementById('cwd');
 const formError = document.getElementById('form-error');
+const accountEl = document.getElementById('account');
 
 const panes = new Map();
 let socket;
@@ -56,8 +58,10 @@ const onMessage = {
   replay: ({ id, data }) => panes.get(id)?.write(data),
   created: ({ session }) => addPane(session),
   output: ({ id, data }) => panes.get(id)?.write(data),
-  exit: ({ id, exitCode }) => panes.get(id)?.markExited(exitCode),
+  exit: ({ id }) => panes.get(id)?.markExited(),
   removed: ({ id }) => removePane(id),
+  status: ({ id, state }) => panes.get(id)?.update(state),
+  account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
 };
 
 function connect() {

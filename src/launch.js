@@ -33,6 +33,36 @@ export function paneEnv(env = process.env) {
   return out;
 }
 
+// Hook events each pane reports to the server.
+export const REPORTED_HOOKS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SessionEnd'];
+
+/** Quote a string for a POSIX shell. */
+export function shellQuote(s) {
+  return `'${String(s).replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * Settings passed with `--settings` for one launch only (the user's settings files are not touched).
+ * Hook commands use absolute paths so they work even if `node` is not on the hook shell's PATH.
+ */
+export function buildPaneSettings({ nodePath, reportScript }) {
+  const command = `${shellQuote(nodePath)} ${shellQuote(reportScript)} hook`;
+  const hooks = {};
+  for (const event of REPORTED_HOOKS) hooks[event] = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
+  return { hooks };
+}
+
+/**
+ * argv and env for one pane.
+ * @param {{ paneId: string, sessionId: string, serverUrl: string, token: string, settings: object, baseEnv?: object }} opts
+ */
+export function buildLaunch({ paneId, sessionId, serverUrl, token, settings, baseEnv = process.env }) {
+  return {
+    args: ['--session-id', sessionId, '--settings', JSON.stringify(settings)],
+    env: { ...paneEnv(baseEnv), CLAUDE_TEAM_URL: serverUrl, CLAUDE_TEAM_TOKEN: token, CLAUDE_TEAM_PANE: paneId },
+  };
+}
+
 /** A pane may only start in an existing directory given as an absolute path. */
 export function validateCwd(cwd) {
   if (typeof cwd !== 'string' || cwd.trim() === '') return 'folder is required';
