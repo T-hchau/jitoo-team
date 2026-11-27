@@ -4,7 +4,25 @@ import { StatusStore, INITIAL_PANE } from '../src/status/store.js';
 import { hooksSource, notificationNeedsInput } from '../src/status/sources/hooks.js';
 import { ptySource } from '../src/status/sources/pty.js';
 import { statuslineSource } from '../src/status/sources/statusline.js';
-import { ACCOUNT_WIDGETS, PANE_WIDGETS, formatReset } from '../public/widgets.js';
+import { ACCOUNT_WIDGETS, PANE_WIDGETS, compact, formatReset } from '../public/widgets.js';
+import { tokensSource } from '../src/status/sources/tokens.js';
+
+test('compact number formatting', () => {
+  assert.deepEqual([0, 999, 1000, 1500, 9999, 12_345, 999_999, 2_500_000, 3_000_000].map(compact),
+    ['0', '999', '1k', '1.5k', '10k', '12k', '1000k', '2.5M', '3M']);
+});
+
+test('tokens source stores totals and ignores identical updates', () => {
+  const store = new StatusStore([tokensSource]);
+  let count = 0;
+  store.on('pane', () => count++);
+  const t = { input: 1, output: 2, cacheRead: 3, cacheCreation: 4, messages: 1 };
+  store.apply({ paneId: 'p', kind: 'tokens', payload: t });
+  store.apply({ paneId: 'p', kind: 'tokens', payload: { ...t } });
+  assert.equal(count, 1);
+  assert.deepEqual(store.pane('p').tokens, t);
+  assert.equal(store.apply({ paneId: 'p', kind: 'tokens', payload: null }), false);
+});
 
 const sl = (paneId, payload) => ({ paneId, kind: 'statusline', payload });
 
@@ -44,9 +62,13 @@ const render = (widgets, state) => Object.fromEntries(widgets.map((w) => [w.id, 
 
 test('pane widgets render status, context and model', () => {
   assert.deepEqual(render(PANE_WIDGETS, { status: 'working', contextPct: 71.6, model: 'Opus' }), {
-    status: '◐ working', context: 'ctx 72%', model: 'Opus',
+    status: '◐ working', context: 'ctx 72%', tokens: null, model: 'Opus',
   });
-  assert.deepEqual(render(PANE_WIDGETS, {}), { status: null, context: null, model: null });
+  assert.deepEqual(render(PANE_WIDGETS, {}), { status: null, context: null, tokens: null, model: null });
+  assert.equal(
+    render(PANE_WIDGETS, { tokens: { input: 500, cacheRead: 11_000, cacheCreation: 845, output: 950 } }).tokens,
+    '12k in · 950 out',
+  );
   assert.equal(render(PANE_WIDGETS, { status: 'exited', exitCode: 1 }).status, '■ exited (1)');
 });
 

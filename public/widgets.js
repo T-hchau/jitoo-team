@@ -20,8 +20,22 @@ export const PANE_WIDGETS = [
     },
   },
   { id: 'context', render: (s) => (typeof s.contextPct === 'number' ? `ctx ${Math.round(s.contextPct)}%` : null) },
+  { id: 'tokens', render: (s) => (s.tokens ? formatTokens(s.tokens) : null) },
   { id: 'model', render: (s) => s.model ?? null },
 ];
+
+/** 950 → "950", 1_500 → "1.5k", 12_345 → "12k", 2_500_000 → "2.5M". */
+export function compact(n) {
+  if (n < 1000) return String(n);
+  if (n < 1e6) return `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0).replace(/\.0$/, '')}k`;
+  return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+}
+
+/** Input side includes cache reads/writes: everything the model read for this conversation. */
+export function formatTokens(t) {
+  const input = (t.input ?? 0) + (t.cacheRead ?? 0) + (t.cacheCreation ?? 0);
+  return `${compact(input)} in · ${compact(t.output ?? 0)} out`;
+}
 
 /** "resets 14:30" (today) or "resets Mon 09:00"; accepts epoch seconds/ms or ISO strings. */
 export function formatReset(resetsAt, now = new Date()) {

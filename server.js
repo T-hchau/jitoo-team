@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { buildLaunch, buildPaneSettings, findOnPath, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { statuslineSource } from './src/status/sources/statusline.js';
+import { tokensSource } from './src/status/sources/tokens.js';
+import { PROJECTS_DIR, transcriptUsage } from './src/transcripts.js';
 import { tokenMatches } from './src/guard.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
@@ -22,7 +24,15 @@ export const HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7420;
 
 /** Status sources, applied in order. Add a source here to feed new data into the dashboard. */
-export const SOURCES = [hooksSource, statuslineSource, ptySource];
+export const SOURCES = [hooksSource, statuslineSource, tokensSource, ptySource];
+
+/** Hook events after which token totals are re-read from the transcript. */
+const TOKEN_REFRESH_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
+/**
+ * Statusline reports also refresh totals (at most this often per pane): the Stop hook can fire
+ * before Claude Code has written the turn's final assistant line to the transcript.
+ */
+const STATUSLINE_TOKEN_REFRESH_MS = 5000;
 
 /** The user's statusLine from ~/.claude/settings.json (read only), or null. */
 function readUserStatusLine() {
@@ -53,12 +63,16 @@ export function claudeLauncher(command) {
  * @param {string} [opts.token]     secret hook reports must present
  * @param {(ctx: {paneId: string, serverUrl: string, token: string}) => {command: string, args: string[], env: object}} [opts.launcher]
  * @param {SessionManager} [opts.manager]
+ * @param {string} [opts.projectsDir]  where transcripts may be read from (tests override)
+ * @param {number} [opts.statuslineRefreshMs]  min gap between statusline-triggered token refreshes
  */
 export function startServer({
   port = DEFAULT_PORT,
   token = randomBytes(24).toString('hex'),
   launcher,
   manager = new SessionManager(),
+  projectsDir = PROJECTS_DIR,
+  statuslineRefreshMs = STATUSLINE_TOKEN_REFRESH_MS,
 } = {}) {
   if (!launcher) {
     const claude = findOnPath('claude');
@@ -73,6 +87,23 @@ export function startServer({
 
   manager.on('exit', (id, exitCode) => store.apply({ paneId: id, kind: 'pty-exit', payload: { exitCode } }));
   manager.on('removed', (id) => store.forget(id));
+
+  const lastTokenRefresh = new Map();
+  manager.on('removed', (id) => lastTokenRefresh.delete(id));
+
+  function shouldRefreshTokens(paneId, kind, payload) {
+    if (kind === 'hook') return TOKEN_REFRESH_EVENTS.has(payload?.hook_event_name);
+    if (kind !== 'statusline') return false;
+    const now = Date.now();
+    if (now - (lastTokenRefresh.get(paneId) ?? 0) < statuslineRefreshMs) return false;
+    lastTokenRefresh.set(paneId, now);
+    return true;
+  }
+
+  async function refreshTokens(paneId) {
+    const totals = await transcriptUsage(store.pane(paneId).transcriptPath, projectsDir);
+    if (totals) store.apply({ paneId, kind: 'tokens', payload: totals });
+  }
 
   const routes = {
     'GET /api/health': (req, res) => sendJson(res, 200, { ok: true }),
@@ -96,6 +127,7 @@ export function startServer({
       const { paneId, kind, payload } = await readJson(req);
       if (!manager.info(paneId)) return sendJson(res, 404, { error: 'no such pane' });
       store.apply({ paneId, kind, payload });
+      if (shouldRefreshTokens(paneId, kind, payload)) await refreshTokens(paneId);
       sendJson(res, 200, { ok: true });
     },
   };

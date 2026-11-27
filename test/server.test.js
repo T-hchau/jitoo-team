@@ -1,7 +1,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { networkInterfaces } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { startServer } from '../server.js';
 import { resolveStatic } from '../src/http.js';
 import { catLauncher } from './helpers.js';
@@ -159,6 +161,76 @@ test('POST /api/report updates pane status; needs the token and a known pane', a
   assert.equal(browser.status, 403);
   assert.equal((await report({ paneId: 'nope', kind: 'hook', payload: { hook_event_name: 'Stop' } })).status, 404);
   app.manager.remove(id);
+});
+
+test('Stop hook re-reads token totals from the transcript (inside projectsDir only)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ct-proj-'));
+  const local = await startServer({ port: 0, token: 'tk', launcher: catLauncher, projectsDir: dir });
+  try {
+    await mkdir(join(dir, '-x'));
+    const transcript = join(dir, '-x', 's.jsonl');
+    await writeFile(transcript, JSON.stringify({ type: 'assistant', message: { id: 'm1', usage: { input_tokens: 4, output_tokens: 6 } } }));
+    const { id } = local.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+    const post = (payload) => fetch(`http://127.0.0.1:${local.port}/api/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-claude-team-token': 'tk' },
+      body: JSON.stringify({ paneId: id, kind: 'hook', payload }),
+    });
+    await post({ hook_event_name: 'Stop', transcript_path: transcript });
+    assert.deepEqual(local.store.pane(id).tokens, { input: 4, output: 6, cacheRead: 0, cacheCreation: 0, messages: 1 });
+
+    // A transcript path outside projectsDir is never read.
+    const { id: other } = local.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+    await fetch(`http://127.0.0.1:${local.port}/api/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-claude-team-token': 'tk' },
+      body: JSON.stringify({ paneId: other, kind: 'hook', payload: { hook_event_name: 'Stop', transcript_path: '/etc/passwd' } }),
+    });
+    assert.equal(local.store.pane(other).tokens, undefined);
+
+    // The final assistant line lands after Stop: the next statusline report picks it up,
+    // then further statusline reports are throttled.
+    const lines = (n) => Array.from({ length: n }, (_, i) =>
+      JSON.stringify({ type: 'assistant', message: { id: `m${i}`, usage: { input_tokens: 1, output_tokens: 1 } } })).join('\n');
+    const statusline = () => fetch(`http://127.0.0.1:${local.port}/api/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-claude-team-token': 'tk' },
+      body: JSON.stringify({ paneId: id, kind: 'statusline', payload: {} }),
+    });
+    await writeFile(transcript, lines(2));
+    await statusline();
+    assert.equal(local.store.pane(id).tokens.messages, 2, 'statusline right after Stop refreshes');
+    await writeFile(transcript, lines(3));
+    await statusline();
+    assert.equal(local.store.pane(id).tokens.messages, 2, 'second statusline within the window is throttled');
+  } finally {
+    await local.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('statusline reports refresh token totals once the throttle window has passed', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ct-proj-'));
+  const local = await startServer({ port: 0, token: 'tk', launcher: catLauncher, projectsDir: dir, statuslineRefreshMs: 0 });
+  try {
+    await mkdir(join(dir, '-x'));
+    const transcript = join(dir, '-x', 's.jsonl');
+    await writeFile(transcript, '');
+    const { id } = local.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+    const send = (kind, payload) => fetch(`http://127.0.0.1:${local.port}/api/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-claude-team-token': 'tk' },
+      body: JSON.stringify({ paneId: id, kind, payload }),
+    });
+    await send('hook', { hook_event_name: 'Stop', transcript_path: transcript });
+    assert.equal(local.store.pane(id).tokens.messages, 0, 'transcript not flushed yet at Stop');
+    await writeFile(transcript, JSON.stringify({ type: 'assistant', message: { id: 'm1', usage: { output_tokens: 9 } } }));
+    await send('statusline', { session_id: 's' });
+    assert.equal(local.store.pane(id).tokens.output, 9);
+  } finally {
+    await local.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('PTY exit marks the pane exited', async () => {
