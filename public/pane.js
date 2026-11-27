@@ -143,9 +143,10 @@ export class Pane {
     this.el.classList.toggle('active', active);
   }
 
-  /** Fit to the now-visible view, focus the terminal and flash the border once. */
+  /** Fit to the now-visible view, have Claude repaint it, focus it and flash the border once. */
   reveal() {
     this.refit();
+    this.conn.send({ type: 'redraw', id: this.id });
     this.term.focus();
     this.el.classList.remove('flash');
     void this.el.offsetWidth; // restart the animation

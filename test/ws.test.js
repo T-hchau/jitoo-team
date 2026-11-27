@@ -109,3 +109,25 @@ test('input reaches the PTY and output comes back; exit is broadcast', async () 
   ws.close();
   app.manager.remove(session.id);
 });
+
+test('redraw message asks the session to repaint (unknown ids are ignored)', async () => {
+  const session = app.manager.create({ command: '/bin/cat', args: [], cwd: '/tmp' });
+  const calls = [];
+  const original = app.manager.redraw.bind(app.manager);
+  app.manager.redraw = (id) => { calls.push(id); return original(id); };
+  const ws = open();
+  try {
+    await ws.next((m) => m.type === 'status' && m.id === session.id); // connect-time replay done
+    calls.length = 0; // ignore the repaint the server does on connect
+    ws.send(JSON.stringify({ type: 'redraw', id: session.id }));
+    ws.send(JSON.stringify({ type: 'redraw', id: 'no-such-pane' }));
+    const deadline = Date.now() + 2000;
+    while (calls.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(calls, [session.id, 'no-such-pane']);
+    assert.equal(original('no-such-pane'), false, 'unknown pane: nothing happens');
+  } finally {
+    app.manager.redraw = original;
+    ws.close();
+    app.manager.remove(session.id);
+  }
+});

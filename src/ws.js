@@ -3,7 +3,7 @@
 //                | {type:'output', id, data} | {type:'exit', id, exitCode} | {type:'removed', id}
 //                | {type:'status', id, state} | {type:'account', state} | {type:'dormant', list}
 //                | {type:'connections', list}
-// Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows}
+// Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows} | {type:'redraw', id}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
 
@@ -39,6 +39,8 @@ export function attachWebSocket(server, { manager, store, getPort, dormant = () 
   const handlers = {
     input: (msg) => manager.write(msg.id, msg.data),
     resize: (msg) => manager.resize(msg.id, msg.cols, msg.rows),
+    // Sent when a session is shown: makes Claude repaint, so the view can't stay garbled.
+    redraw: (msg) => manager.redraw(msg.id),
   };
 
   wss.on('connection', (ws) => {
