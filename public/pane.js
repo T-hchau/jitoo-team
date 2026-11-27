@@ -96,6 +96,12 @@ export class Pane {
     this.refit();
   }
 
+  setFontSize(px) {
+    if (this.term.options.fontSize === px) return;
+    this.term.options.fontSize = px;
+    this.refit();
+  }
+
   refit() {
     try {
       this.fit.fit();

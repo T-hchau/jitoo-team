@@ -3,6 +3,7 @@
 import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
 import { renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
+import { setupZoom, termFontSize } from './zoom.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -26,6 +27,7 @@ const attentionBtn = document.getElementById('attention');
 
 const panes = new Map();
 let socket;
+let termFont = termFontSize(1);
 
 const conn = {
   send(msg) {
@@ -170,6 +172,7 @@ function addPane(session) {
   const pane = new Pane(session, conn, { onClose: closePane, onResume: resumePane });
   panes.set(session.id, pane);
   termsEl.append(pane.el);
+  pane.setFontSize(termFont);
   pane.mount();
   render();
   return pane;
@@ -302,6 +305,16 @@ document.addEventListener('keydown', (e) => {
 });
 
 backBtn.addEventListener('click', showOverview);
+setupZoom({
+  out: document.getElementById('zoom-out'),
+  reset: document.getElementById('zoom-reset'),
+  inn: document.getElementById('zoom-in'),
+  apply: (zoom) => {
+    document.documentElement.style.setProperty('--zoom', String(zoom));
+    termFont = termFontSize(zoom);
+    for (const p of panes.values()) p.setFontSize(termFont);
+  },
+});
 setInterval(() => tickDurations(document.body), 1000);
 
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';

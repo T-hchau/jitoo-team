@@ -35,6 +35,7 @@ button, input { font: inherit; color: inherit; }
 /* ── Top bar ───────────────────────────────────────────── */
 .topbar {
   display: flex; align-items: center; gap: 18px;
+  flex-wrap: wrap; row-gap: 8px;
   padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
@@ -42,7 +43,7 @@ button, input { font: inherit; color: inherit; }
 .brand-mark { width: 18px; height: 18px; flex: none; }
 
 .new-session {
-  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 6px; flex: 1 1 520px; min-width: 0;
   padding: 3px; background: var(--term); border: 1px solid var(--line); border-radius: var(--radius-lg);
 }
 .new-session:focus-within { border-color: var(--faint); }
@@ -84,6 +85,13 @@ button, input { font: inherit; color: inherit; }
 .conn[data-state='live']::before { background: var(--idle); }
 .conn[data-state='down'] { color: var(--danger); }
 .conn[data-state='down']::before { background: var(--danger); }
+
+/* Zoom scales the chrome and the overview; terminals get a bigger font instead,
+   because CSS zoom on xterm breaks its mouse and selection maths. */
+.topbar, .history, .overview > *, .focus-bar { zoom: var(--zoom, 1); }
+.zoom { display: flex; align-items: center; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+.zoom .btn { padding: 4px 8px; }
+.zoom-level { min-width: 46px; font-variant-numeric: tabular-nums; }
 
 /* ── Meters (plan limits, context) ─────────────────────── */
 .meter {
@@ -167,7 +175,7 @@ button, input { font: inherit; color: inherit; }
 .stack-bar i { background: var(--lane); min-width: 6px; transition: flex-grow 0.4s ease; }
 
 /* ── Lanes and cards ───────────────────────────────────── */
-.lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px; align-items: start; }
 .lane { min-width: 0; padding: 12px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--panel) 45%, transparent); border: 1px solid var(--line-soft); }
 .lane-empty { margin: 0; padding: 18px 8px; text-align: center; color: var(--faint); border: 1px dashed var(--line-soft); border-radius: var(--radius-sm); }
 .lane-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 1em; font-weight: 600; color: var(--text); }
@@ -205,7 +213,7 @@ button, input { font: inherit; color: inherit; }
 .progress-bar i { display: block; height: 100%; border-radius: 3px; background: var(--lane); transition: width 0.4s ease; }
 .progress-label { color: var(--muted); font-size: 0.9em; white-space: nowrap; }
 
-.card-foot { display: flex; align-items: center; gap: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 0.9em; }
+.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 0.9em; }
 .ring, .spark { white-space: nowrap; }
 .ring { display: inline-flex; align-items: center; gap: 6px; }
 .ring svg { width: 26px; height: 26px; transform: rotate(-90deg); }
@@ -302,11 +310,7 @@ button, input { font: inherit; color: inherit; }
 @keyframes sweep { from { background-position: -50% 0, 0 0; } to { background-position: 150% 0, 0 0; } }
 @keyframes flash { 50% { box-shadow: 0 0 0 3px var(--attn); } }
 
-@media (max-width: 1100px) {
-  .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 900px) {
-  .lanes { grid-template-columns: minmax(0, 1fr); }
   .topbar { flex-wrap: wrap; }
   .new-session { order: 5; flex-basis: 100%; }
   .new-session .resume-id { display: none; }
