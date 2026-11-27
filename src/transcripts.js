@@ -90,7 +90,7 @@ export function summarizeHead(text) {
   return { cwd, title };
 }
 
-async function readHead(file) {
+export async function readHead(file) {
   const fh = await open(file, 'r');
   try {
     const { buffer, bytesRead } = await fh.read({ buffer: Buffer.alloc(HEAD_BYTES), position: 0 });

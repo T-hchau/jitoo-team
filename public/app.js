@@ -12,6 +12,8 @@ const dormantEl = document.getElementById('dormant');
 const resumeInput = document.getElementById('resume-id');
 const historyEl = document.getElementById('history');
 const historyToggle = document.getElementById('history-toggle');
+const browseBtn = document.getElementById('browse');
+const recentList = document.getElementById('recent-projects');
 
 const panes = new Map();
 let socket;
@@ -184,6 +186,38 @@ form.addEventListener('submit', async (e) => {
   resumeInput.value = '';
 });
 
+// Recent projects for the folder field's dropdown (refreshed when the field gets focus).
+async function loadRecentProjects() {
+  const list = await fetch('/api/projects').then((r) => (r.ok ? r.json() : []), () => []);
+  recentList.replaceChildren(...list.map((p) => {
+    const option = document.createElement('option');
+    option.value = p.cwd;
+    option.label = `${p.cwd.split('/').filter(Boolean).pop() ?? p.cwd} · ${when(p.lastUsed)}`;
+    return option;
+  }));
+}
+
+browseBtn.addEventListener('click', async () => {
+  formError.textContent = '';
+  browseBtn.disabled = true;
+  try {
+    const res = await fetch('/api/pick-folder', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultDir: cwdInput.value.trim() || undefined }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) formError.textContent = body.error ?? `error ${res.status}`;
+    else if (body.path) {
+      cwdInput.value = body.path;
+      form.querySelector('button[type=submit]').focus();
+    }
+  } finally {
+    browseBtn.disabled = false;
+  }
+});
+cwdInput.addEventListener('focus', loadRecentProjects);
+
 historyToggle.addEventListener('click', () => {
   formError.textContent = '';
   if (historyEl.hidden) showHistory();
@@ -196,3 +230,4 @@ document.addEventListener('keydown', (e) => {
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';
 layout();
 connect();
+loadRecentProjects();

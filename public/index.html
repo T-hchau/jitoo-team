@@ -11,7 +11,9 @@
   <header class="topbar">
     <h1>Claude Team</h1>
     <form id="new-session" class="new-session">
-      <input id="cwd" name="cwd" placeholder="/absolute/path/to/project" autocomplete="off" spellcheck="false" required>
+      <input id="cwd" name="cwd" list="recent-projects" placeholder="Project folder — Browse… or pick a recent one" autocomplete="off" spellcheck="false" required>
+      <datalist id="recent-projects"></datalist>
+      <button type="button" id="browse" class="secondary">Browse…</button>
       <input id="resume-id" name="resumeId" class="resume-id" placeholder="session id to resume (optional)" autocomplete="off" spellcheck="false">
       <button type="submit">Start session</button>
       <button type="button" id="history-toggle" class="secondary">History</button>

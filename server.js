@@ -12,6 +12,7 @@ import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { Registry } from './src/registry.js';
+import { chooseFolder, listProjects } from './src/folders.js';
 import { PROJECTS_DIR, listSessions, transcriptUsage } from './src/transcripts.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
@@ -74,6 +75,7 @@ export function claudeLauncher(command) {
  * @param {number} [opts.statuslineRefreshMs]  min gap between statusline-triggered token refreshes
  * @param {number} [opts.autoStopMs]  if set, call onIdle once no page has been connected for this long
  * @param {() => void} [opts.onIdle]
+ * @param {(o: {defaultDir: string}) => Promise<{path?: string, cancelled?: boolean}>} [opts.pickFolder]
  */
 export function startServer({
   port = DEFAULT_PORT,
@@ -85,6 +87,7 @@ export function startServer({
   statuslineRefreshMs = STATUSLINE_TOKEN_REFRESH_MS,
   autoStopMs,
   onIdle = () => {},
+  pickFolder = chooseFolder,
 } = {}) {
   if (!launcher) {
     const claude = findOnPath('claude');
@@ -107,6 +110,8 @@ export function startServer({
       registry.upsert({ paneId: id, claudeSessionId: state.claudeSessionId });
     }
   });
+
+  let picking = false;
 
   /** Registry entries with no running pane: shown as "Resume" chips. */
   const dormant = () => registry.all().filter((e) => !manager.info(e.paneId));
@@ -157,6 +162,19 @@ export function startServer({
       sendJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'no such session' });
     },
     'GET /api/dormant': (req, res) => sendJson(res, 200, dormant()),
+    'GET /api/projects': async (req, res) => sendJson(res, 200, await listProjects({ projectsDir })),
+    // Native folder picker. POST so the same-origin guard applies (other sites can't pop dialogs).
+    'POST /api/pick-folder': async (req, res) => {
+      if (picking) return sendJson(res, 409, { error: 'a folder picker is already open' });
+      const { defaultDir } = await readJson(req);
+      picking = true;
+      try {
+        const result = await pickFolder({ defaultDir: validateCwd(defaultDir) ? homedir() : defaultDir });
+        sendJson(res, 200, result);
+      } finally {
+        picking = false;
+      }
+    },
     // Past Claude sessions for a folder (for the resume picker).
     'GET /api/history': async (req, res, url) => {
       const cwd = url.searchParams.get('cwd');
