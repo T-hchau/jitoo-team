@@ -63,9 +63,11 @@ test('watchConnections follows create, atomic replace, invalid JSON and delete',
   const seen = [];
   let wake;
   const stop = watchConnections(file, (list) => { seen.push(list); wake?.(); }, { intervalMs: 20 });
+  let step = 0;
   const nextChange = () => new Promise((resolve, reject) => {
+    const n = ++step;
     wake = resolve;
-    setTimeout(() => reject(new Error('no change seen')), 2000);
+    setTimeout(() => reject(new Error(`no change seen at step ${n}`)), 2000);
   });
   try {
     writeFileSync(file, JSON.stringify([{ from: '/a', to: '/b' }]));
