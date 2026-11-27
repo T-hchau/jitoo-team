@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickFolder } from '../public/folder-picker.js';
 
-/** A fake app window whose native bridge answers with `answer` (as the app would). */
-function appWindow(answer) {
+/** A fake app window whose native bridge answers (answer, error) as the app would. */
+function appWindow(answer, error = null) {
   const win = { posted: [] };
   win.webkit = { messageHandlers: { pickFolder: { postMessage: (dir) => {
     win.posted.push(dir);
-    queueMicrotask(() => win.claudeTeamFolderPicked(answer));
+    queueMicrotask(() => win.claudeTeamFolderPicked(answer, error));
   } } } };
   return win;
 }
@@ -25,6 +25,25 @@ test('inside the app: cancel (null or empty) resolves cancelled; empty default i
   const win = appWindow('');
   assert.deepEqual(await pickFolder(undefined, { win, fetchFn: noFetch }), { cancelled: true });
   assert.deepEqual(win.posted, ['']);
+});
+
+test('inside the app: a failed native panel falls back to the server, then stays on it', async () => {
+  const win = appWindow(null, 'The folder panel did not appear.');
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    return { ok: true, json: async () => ({ path: '/from-server' }) };
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.deepEqual(await pickFolder('/start', { win, fetchFn }), { path: '/from-server' });
+    assert.deepEqual(await pickFolder('/again', { win, fetchFn }), { path: '/from-server' });
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(win.posted, ['/start'], 'native panel not tried again after it failed');
+  assert.deepEqual(calls, [{ defaultDir: '/start' }, { defaultDir: '/again' }]);
 });
 
 test('in a browser: asks the server and passes its answer through', async () => {

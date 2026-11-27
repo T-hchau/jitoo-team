@@ -29,19 +29,40 @@ ObjC.registerSubclass({
 
 // "Browse…" in the page posts to window.webkit.messageHandlers.pickFolder. Showing the system
 // panel from this already-running app is instant, unlike spawning osascript from the server.
+// The panel is opened on the next run-loop turn, outside WebKit's message callback, and the page
+// always gets an answer: (path, null) when chosen, (null, null) when cancelled, or (null, error)
+// when the panel failed, in which case the page falls back to the server's picker.
+const FAST_CANCEL_MS = 300; // nobody cancels a dialog this fast: the panel never appeared
+let pendingDir = '';
+
 ObjC.registerSubclass({
   name: 'ClaudeTeamFolderPicker',
   protocols: ['WKScriptMessageHandler'],
   methods: {
     'userContentController:didReceiveScriptMessage:': {
       types: ['void', ['id', 'id']],
-      implementation: (controller, message) => showFolderPanel(ObjC.unwrap(message.body)),
+      implementation: (controller, message) => {
+        try {
+          pendingDir = ObjC.unwrap(message.body);
+          folderPicker.performSelectorWithObjectAfterDelay('showPanel:', null, 0);
+        } catch (e) {
+          answerPicker(null, `Could not open the folder panel: ${e}`);
+        }
+      },
     },
+    'showPanel:': { types: ['void', ['id']], implementation: () => showFolderPanel(pendingDir) },
   },
 });
 
+function answerPicker(path, error) {
+  webView.evaluateJavaScriptCompletionHandler(
+    `window.claudeTeamFolderPicked?.(${JSON.stringify(path)}, ${JSON.stringify(error)})`, null);
+}
+
 function showFolderPanel(defaultDir) {
   let path = null;
+  let error = null;
+  const started = Date.now();
   try {
     const panel = $.NSOpenPanel.openPanel;
     panel.canChooseFiles = false;
@@ -51,10 +72,13 @@ function showFolderPanel(defaultDir) {
     panel.message = 'Choose a project folder for Claude';
     panel.prompt = 'Choose';
     if (typeof defaultDir === 'string' && defaultDir.startsWith('/')) panel.directoryURL = $.NSURL.fileURLWithPath(defaultDir);
+    $.NSApp.activateIgnoringOtherApps(true);
     if (panel.runModal === MODAL_OK) path = ObjC.unwrap(panel.URL.path);
+    else if (Date.now() - started < FAST_CANCEL_MS) error = 'The folder panel did not appear.';
+  } catch (e) {
+    error = `Could not open the folder panel: ${e}`;
   } finally {
-    // Always answer, so the page's Browse button never stays stuck.
-    webView.evaluateJavaScriptCompletionHandler(`window.claudeTeamFolderPicked?.(${JSON.stringify(path)})`, null);
+    answerPicker(path, error); // always answer, so Browse never stays stuck
   }
 }
 
