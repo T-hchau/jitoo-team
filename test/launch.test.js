@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLaunch, buildPaneSettings, findOnPath, paneEnv, REPORTED_HOOKS, shellQuote, validateCwd } from '../src/launch.js';
+import {
+  buildLaunch, buildPaneSettings, findOnPath, paneEnv, REPORTED_HOOKS, shellQuote, userStatusLineFrom, validateCwd,
+} from '../src/launch.js';
 
 test('shellQuote survives spaces and quotes', () => {
   assert.equal(shellQuote('/a b/c'), `'/a b/c'`);
@@ -15,7 +17,30 @@ test('pane settings register report.js for every reported hook with absolute pat
     assert.equal(h.type, 'command');
     assert.equal(h.command, `'/opt/node/bin/node' '/My Code/bin/report.js' hook`);
   }
-  assert.equal(settings.statusLine, undefined, 'statusline is feature 5');
+  assert.deepEqual(settings.statusLine, { type: 'command', command: `'/opt/node/bin/node' '/My Code/bin/report.js' statusline` });
+});
+
+test('pane statusline keeps the user padding', () => {
+  const settings = buildPaneSettings({ nodePath: 'n', reportScript: 'r', userStatusLine: { type: 'command', command: 'x', padding: 0 } });
+  assert.equal(settings.statusLine.padding, 0);
+});
+
+test('userStatusLineFrom reads only a usable command statusLine', () => {
+  assert.deepEqual(
+    userStatusLineFrom('{"statusLine":{"type":"command","command":"bash ~/s.sh"}}'),
+    { type: 'command', command: 'bash ~/s.sh' },
+  );
+  assert.equal(userStatusLineFrom('{}'), null);
+  assert.equal(userStatusLineFrom('{"statusLine":{"type":"static","command":"x"}}'), null);
+  assert.equal(userStatusLineFrom('{"statusLine":{"type":"command","command":"  "}}'), null);
+  assert.equal(userStatusLineFrom('not json'), null);
+  assert.equal(userStatusLineFrom('null'), null);
+});
+
+test('buildLaunch passes the user statusline command only when there is one', () => {
+  const base = { paneId: 'p', sessionId: 's', serverUrl: 'u', token: 't', settings: {}, baseEnv: {} };
+  assert.equal(buildLaunch(base).env.CLAUDE_TEAM_USER_STATUSLINE, undefined);
+  assert.equal(buildLaunch({ ...base, userStatusLineCommand: 'bash x.sh' }).env.CLAUDE_TEAM_USER_STATUSLINE, 'bash x.sh');
 });
 
 test('buildLaunch: session id, settings JSON and pane env', () => {

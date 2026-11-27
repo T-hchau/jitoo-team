@@ -39,6 +39,7 @@ body { display: flex; flex-direction: column; }
 }
 .account { display: flex; gap: 14px; font-size: 13px; white-space: nowrap; }
 .widget { white-space: nowrap; }
+.account .widget { padding: 2px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--term); }
 .pane-strip .widget + .widget::before { content: '·'; color: var(--muted); margin-right: 10px; }
 .pane[data-status='working'] .widget-status { color: #82aaff; }
 .pane[data-status='idle'] .widget-status { color: #c3e88d; }

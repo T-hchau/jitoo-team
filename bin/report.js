@@ -1,10 +1,15 @@
 #!/usr/bin/env node
-// Run by Claude Code inside a pane, as a hook command: `node report.js hook`.
+// Run by Claude Code inside a pane:
+//   `node report.js hook`        — as a hook command (prints nothing)
+//   `node report.js statusline`  — as the statusLine command: reports, then prints the
+//                                  user's own statusline (or a simple fallback line)
 // Reads the JSON payload on stdin and forwards it to the Claude Team server.
-// Must never block or break Claude: short timeout, errors ignored, always exit 0.
+// Must never block or break Claude: short timeouts, errors ignored, always exit 0.
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const TIMEOUT_MS = 1000;
+const REPORT_TIMEOUT_MS = 1000;
+const USER_STATUSLINE_TIMEOUT_MS = 2000;
 
 export async function readStdin(stream = process.stdin) {
   let text = '';
@@ -27,7 +32,7 @@ export async function report({ kind, payloadText, env = process.env, fetchImpl =
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-claude-team-token': token },
       body: JSON.stringify({ paneId, kind, payload }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
     });
     return res.ok;
   } catch {
@@ -35,10 +40,53 @@ export async function report({ kind, payloadText, env = process.env, fetchImpl =
   }
 }
 
+/** Run a shell command with `input` on stdin; resolves its stdout, or null on failure/timeout. */
+export function runCommand(command, input, timeoutMs = USER_STATUSLINE_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try {
+      child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'ignore'] });
+    } catch {
+      return resolve(null);
+    }
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, timeoutMs);
+    child.stdout.on('data', (c) => { out += c; });
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', (code) => { clearTimeout(timer); resolve(code === 0 ? out : null); });
+    child.stdin.on('error', () => {}); // command may not read stdin
+    child.stdin.end(input);
+  });
+}
+
+/** Plain line used when the user has no statusline of their own (or it failed). */
+export function fallbackLine(payloadText) {
+  try {
+    const p = JSON.parse(payloadText);
+    const parts = [p.model?.display_name];
+    const pct = p.context_window?.used_percentage;
+    if (typeof pct === 'number') parts.push(`ctx ${Math.round(pct)}%`);
+    return parts.filter(Boolean).join(' | ');
+  } catch {
+    return '';
+  }
+}
+
+/** Statusline mode: report and render in parallel; returns the text to print. */
+export async function statusline({ payloadText, env = process.env, fetchImpl = fetch }) {
+  const userCommand = env.CLAUDE_TEAM_USER_STATUSLINE;
+  const [, rendered] = await Promise.all([
+    report({ kind: 'statusline', payloadText, env, fetchImpl }),
+    userCommand ? runCommand(userCommand, payloadText) : Promise.resolve(null),
+  ]);
+  return rendered ?? fallbackLine(payloadText);
+}
+
 async function main() {
   const kind = process.argv[2] ?? 'hook';
   const payloadText = await readStdin().catch(() => '');
-  await report({ kind, payloadText });
+  if (kind === 'statusline') process.stdout.write(await statusline({ payloadText }));
+  else await report({ kind, payloadText });
   process.exit(0);
 }
 

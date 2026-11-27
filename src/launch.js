@@ -45,21 +45,39 @@ export function shellQuote(s) {
  * Settings passed with `--settings` for one launch only (the user's settings files are not touched).
  * Hook commands use absolute paths so they work even if `node` is not on the hook shell's PATH.
  */
-export function buildPaneSettings({ nodePath, reportScript }) {
-  const command = `${shellQuote(nodePath)} ${shellQuote(reportScript)} hook`;
+export function buildPaneSettings({ nodePath, reportScript, userStatusLine }) {
+  const run = (mode) => `${shellQuote(nodePath)} ${shellQuote(reportScript)} ${mode}`;
   const hooks = {};
-  for (const event of REPORTED_HOOKS) hooks[event] = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
-  return { hooks };
+  for (const event of REPORTED_HOOKS) hooks[event] = [{ hooks: [{ type: 'command', command: run('hook'), timeout: 5 }] }];
+  const statusLine = { type: 'command', command: run('statusline') };
+  if (userStatusLine?.padding !== undefined) statusLine.padding = userStatusLine.padding;
+  return { hooks, statusLine };
+}
+
+/**
+ * The user's own statusLine command from their settings JSON text, or null.
+ * Our pane statusline runs it and prints its output, so the pane looks the same as a normal terminal.
+ */
+export function userStatusLineFrom(settingsText) {
+  try {
+    const s = JSON.parse(settingsText)?.statusLine;
+    return s?.type === 'command' && typeof s.command === 'string' && s.command.trim() ? s : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * argv and env for one pane.
- * @param {{ paneId: string, sessionId: string, serverUrl: string, token: string, settings: object, baseEnv?: object }} opts
+ * @param {{ paneId: string, sessionId: string, serverUrl: string, token: string, settings: object,
+ *           userStatusLineCommand?: string, baseEnv?: object }} opts
  */
-export function buildLaunch({ paneId, sessionId, serverUrl, token, settings, baseEnv = process.env }) {
+export function buildLaunch({ paneId, sessionId, serverUrl, token, settings, userStatusLineCommand, baseEnv = process.env }) {
+  const env = { ...paneEnv(baseEnv), CLAUDE_TEAM_URL: serverUrl, CLAUDE_TEAM_TOKEN: token, CLAUDE_TEAM_PANE: paneId };
+  if (userStatusLineCommand) env.CLAUDE_TEAM_USER_STATUSLINE = userStatusLineCommand;
   return {
     args: ['--session-id', sessionId, '--settings', JSON.stringify(settings)],
-    env: { ...paneEnv(baseEnv), CLAUDE_TEAM_URL: serverUrl, CLAUDE_TEAM_TOKEN: token, CLAUDE_TEAM_PANE: paneId },
+    env,
   };
 }
 

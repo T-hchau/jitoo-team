@@ -6,7 +6,10 @@ import { dirname, join } from 'node:path';
 import { createHandler, readJson, sendJson } from './src/http.js';
 import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
-import { buildLaunch, buildPaneSettings, findOnPath, validateCwd } from './src/launch.js';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { buildLaunch, buildPaneSettings, findOnPath, userStatusLineFrom, validateCwd } from './src/launch.js';
+import { statuslineSource } from './src/status/sources/statusline.js';
 import { tokenMatches } from './src/guard.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
@@ -19,14 +22,27 @@ export const HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7420;
 
 /** Status sources, applied in order. Add a source here to feed new data into the dashboard. */
-export const SOURCES = [hooksSource, ptySource];
+export const SOURCES = [hooksSource, statuslineSource, ptySource];
 
-/** Default launcher: `claude` with per-pane hooks reporting back to this server. */
+/** The user's statusLine from ~/.claude/settings.json (read only), or null. */
+function readUserStatusLine() {
+  try {
+    return userStatusLineFrom(readFileSync(join(homedir(), '.claude', 'settings.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Default launcher: `claude` with per-pane hooks and statusline reporting back to this server. */
 export function claudeLauncher(command) {
-  const settings = buildPaneSettings({ nodePath: process.execPath, reportScript: REPORT_SCRIPT });
+  const userStatusLine = readUserStatusLine();
+  const settings = buildPaneSettings({ nodePath: process.execPath, reportScript: REPORT_SCRIPT, userStatusLine });
   return ({ paneId, serverUrl, token }) => ({
     command,
-    ...buildLaunch({ paneId, sessionId: randomUUID(), serverUrl, token, settings }),
+    ...buildLaunch({
+      paneId, sessionId: randomUUID(), serverUrl, token, settings,
+      userStatusLineCommand: userStatusLine?.command,
+    }),
   });
 }
 

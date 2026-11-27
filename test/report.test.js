@@ -3,7 +3,47 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { report } from '../bin/report.js';
+import { fallbackLine, report, runCommand, statusline } from '../bin/report.js';
+
+const SAMPLE = JSON.stringify({ model: { display_name: 'Opus' }, context_window: { used_percentage: 33.6 } });
+
+test('fallbackLine shows model and context, tolerates junk', () => {
+  assert.equal(fallbackLine(SAMPLE), 'Opus | ctx 34%');
+  assert.equal(fallbackLine('{}'), '');
+  assert.equal(fallbackLine('nope'), '');
+});
+
+test('runCommand passes stdin, returns stdout; null on failure or timeout', async () => {
+  assert.equal(await runCommand('cat', 'abc'), 'abc');
+  assert.equal(await runCommand('exit 3', ''), null);
+  assert.equal(await runCommand('echo hi', 'ignored'), 'hi\n', 'commands that ignore stdin are fine');
+  const started = Date.now();
+  assert.equal(await runCommand('sleep 5', '', 200), null);
+  assert.ok(Date.now() - started < 1500);
+});
+
+test('statusline prints the user command output and still reports', async () => {
+  let reported;
+  const fetchImpl = async (url, init) => { reported = JSON.parse(init.body); return { ok: true }; };
+  const out = await statusline({ payloadText: SAMPLE, env: { ...env, CLAUDE_TEAM_USER_STATUSLINE: 'echo mine' }, fetchImpl });
+  assert.equal(out, 'mine\n');
+  assert.equal(reported.kind, 'statusline');
+  assert.equal(reported.payload.model.display_name, 'Opus');
+});
+
+test('statusline falls back when there is no user command or it fails', async () => {
+  const fetchImpl = async () => ({ ok: true });
+  assert.equal(await statusline({ payloadText: SAMPLE, env, fetchImpl }), 'Opus | ctx 34%');
+  assert.equal(
+    await statusline({ payloadText: SAMPLE, env: { ...env, CLAUDE_TEAM_USER_STATUSLINE: 'exit 1' }, fetchImpl }),
+    'Opus | ctx 34%',
+  );
+});
+
+test('statusline still renders when the server is down', async () => {
+  const fetchImpl = async () => { throw new Error('down'); };
+  assert.equal(await statusline({ payloadText: SAMPLE, env: { ...env, CLAUDE_TEAM_USER_STATUSLINE: 'echo ok' }, fetchImpl }), 'ok\n');
+});
 
 const SCRIPT = fileURLToPath(new URL('../bin/report.js', import.meta.url));
 const env = { CLAUDE_TEAM_URL: 'http://127.0.0.1:1', CLAUDE_TEAM_TOKEN: 'tok', CLAUDE_TEAM_PANE: 'pane-1' };

@@ -3,6 +3,69 @@ import assert from 'node:assert/strict';
 import { StatusStore, INITIAL_PANE } from '../src/status/store.js';
 import { hooksSource, notificationNeedsInput } from '../src/status/sources/hooks.js';
 import { ptySource } from '../src/status/sources/pty.js';
+import { statuslineSource } from '../src/status/sources/statusline.js';
+import { ACCOUNT_WIDGETS, PANE_WIDGETS, formatReset } from '../public/widgets.js';
+
+const sl = (paneId, payload) => ({ paneId, kind: 'statusline', payload });
+
+test('statusline: context and model per pane, limits per account', () => {
+  const store = new StatusStore([statuslineSource]);
+  store.apply(sl('a', {
+    model: { display_name: 'Opus 5.5' },
+    context_window: { used_percentage: 34.2 },
+    rate_limits: { five_hour: { used_percentage: 42, resets_at: 1764252000 }, seven_day: { used_percentage: 18 } },
+  }));
+  assert.equal(store.pane('a').contextPct, 34.2);
+  assert.equal(store.pane('a').model, 'Opus 5.5');
+  assert.deepEqual(store.account, { fiveHour: { usedPct: 42, resetsAt: 1764252000 }, sevenDay: { usedPct: 18 } });
+});
+
+test('statusline: missing fields keep last known values; newest report wins for the account', () => {
+  const store = new StatusStore([statuslineSource]);
+  store.apply(sl('a', { context_window: { used_percentage: 10 }, rate_limits: { five_hour: { used_percentage: 5 } } }));
+  store.apply(sl('a', {})); // e.g. before the first API response
+  assert.equal(store.pane('a').contextPct, 10);
+  assert.equal(store.account.fiveHour.usedPct, 5);
+  store.apply(sl('b', { rate_limits: { five_hour: { used_percentage: 7 } } }));
+  assert.equal(store.account.fiveHour.usedPct, 7);
+  assert.equal(store.pane('b').contextPct, undefined, 'panes are independent');
+  store.apply(sl('a', { context_window: { used_percentage: 'NaN' }, rate_limits: { five_hour: { used_percentage: null } } }));
+  assert.equal(store.pane('a').contextPct, 10, 'non-numbers ignored');
+  assert.equal(store.account.fiveHour.usedPct, 7);
+});
+
+test('statusline: non-object payloads are not handled', () => {
+  const store = new StatusStore([statuslineSource]);
+  assert.equal(store.apply(sl('a', null)), false);
+  assert.equal(store.apply(sl('a', 'text')), false);
+});
+
+const render = (widgets, state) => Object.fromEntries(widgets.map((w) => [w.id, w.render(state)]));
+
+test('pane widgets render status, context and model', () => {
+  assert.deepEqual(render(PANE_WIDGETS, { status: 'working', contextPct: 71.6, model: 'Opus' }), {
+    status: '◐ working', context: 'ctx 72%', model: 'Opus',
+  });
+  assert.deepEqual(render(PANE_WIDGETS, {}), { status: null, context: null, model: null });
+  assert.equal(render(PANE_WIDGETS, { status: 'exited', exitCode: 1 }).status, '■ exited (1)');
+});
+
+test('account widgets show — until data arrives', () => {
+  assert.deepEqual(render(ACCOUNT_WIDGETS, {}), { 'five-hour': '5h —', 'seven-day': '7d —' });
+  assert.deepEqual(render(ACCOUNT_WIDGETS, { fiveHour: { usedPct: 41.6 }, sevenDay: { usedPct: 18 } }), {
+    'five-hour': '5h 42%', 'seven-day': '7d 18%',
+  });
+});
+
+test('formatReset handles seconds, ms, ISO, today vs other day, and junk', () => {
+  const now = new Date(2026, 10, 27, 9, 0);
+  const today = new Date(2026, 10, 27, 14, 30);
+  assert.match(formatReset(today.getTime() / 1000, now), /^resets \d{2}:\d{2}/);
+  assert.match(formatReset(today.getTime(), now), /^resets \d{2}:\d{2}/);
+  assert.match(formatReset(new Date(2026, 10, 30, 9, 0).toISOString(), now), /^resets \w+ \d{2}:\d{2}/);
+  assert.equal(formatReset(undefined, now), '');
+  assert.equal(formatReset('soon', now), '');
+});
 
 const hook = (paneId, hook_event_name, extra = {}) => ({ paneId, kind: 'hook', payload: { hook_event_name, ...extra } });
 
