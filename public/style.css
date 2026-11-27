@@ -33,6 +33,15 @@ body { display: flex; flex-direction: column; }
 }
 
 #grid { flex: 1; min-height: 0; display: grid; gap: 8px; padding: 8px; }
+#grid.empty::before {
+  content: 'No sessions yet. Enter a project folder above and press “Start session”.';
+  place-self: center; color: var(--muted); font-size: 14px;
+}
+.pane-close {
+  margin-left: auto; background: none; border: 0; color: var(--muted);
+  font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px;
+}
+.pane-close:hover { color: var(--error); }
 
 .pane {
   display: flex; flex-direction: column; min-height: 0; min-width: 0;

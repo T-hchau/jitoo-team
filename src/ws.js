@@ -1,5 +1,6 @@
 // WebSocket bridge: one socket per browser tab, multiplexing all panes.
-// Server → client: {type:'sessions', list} | {type:'output', id, data} | {type:'exit', id, exitCode}
+// Server → client: {type:'sessions', list} | {type:'replay', id, data} | {type:'created', session}
+//                | {type:'output', id, data} | {type:'exit', id, exitCode} | {type:'removed', id}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
@@ -38,7 +39,13 @@ export function attachWebSocket(server, { manager, getPort }) {
   };
 
   wss.on('connection', (ws) => {
-    ws.send(JSON.stringify({ type: 'sessions', list: manager.list() }));
+    const list = manager.list();
+    ws.send(JSON.stringify({ type: 'sessions', list }));
+    for (const s of list) {
+      const data = manager.scrollback(s.id);
+      if (data) ws.send(JSON.stringify({ type: 'replay', id: s.id, data }));
+      manager.redraw(s.id);
+    }
     ws.on('message', (raw) => {
       let msg;
       try {
@@ -50,8 +57,10 @@ export function attachWebSocket(server, { manager, getPort }) {
     });
   });
 
+  manager.on('created', (session) => broadcast({ type: 'created', session }));
   manager.on('output', (id, data) => broadcast({ type: 'output', id, data }));
   manager.on('exit', (id, exitCode) => broadcast({ type: 'exit', id, exitCode }));
+  manager.on('removed', (id) => broadcast({ type: 'removed', id }));
 
   return { wss, broadcast };
 }

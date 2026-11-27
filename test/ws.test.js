@@ -54,6 +54,40 @@ test('a wrong path is refused', async () => {
   assert.match(err.message, /403/);
 });
 
+test('a new connection gets the sessions and their scrollback replayed', async () => {
+  const session = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+  app.manager.write(session.id, 'before-reload\r');
+  await new Promise((r) => setTimeout(r, 300)); // let cat echo into scrollback
+  const ws = open();
+  await ws.next((m) => m.type === 'sessions' && m.list.some((s) => s.id === session.id));
+  const replay = await ws.next((m) => m.type === 'replay' && m.id === session.id);
+  assert.match(replay.data, /before-reload/);
+  ws.close();
+  app.manager.remove(session.id);
+});
+
+test('created and removed are broadcast; DELETE /api/sessions works', async () => {
+  const ws = open();
+  await ws.next((m) => m.type === 'sessions');
+  const origin = goodOrigin();
+  const res = await fetch(`http://127.0.0.1:${app.port}/api/sessions`, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ cwd: '/tmp' }),
+  });
+  const { id } = await res.json();
+  const created = await ws.next((m) => m.type === 'created');
+  assert.equal(created.session.id, id);
+
+  const del = await fetch(`http://127.0.0.1:${app.port}/api/sessions?id=${id}`, { method: 'DELETE', headers: { origin } });
+  assert.equal(del.status, 200);
+  assert.equal((await ws.next((m) => m.type === 'removed')).id, id);
+
+  const again = await fetch(`http://127.0.0.1:${app.port}/api/sessions?id=${id}`, { method: 'DELETE', headers: { origin } });
+  assert.equal(again.status, 404);
+  const noOrigin = await fetch(`http://127.0.0.1:${app.port}/api/sessions?id=x`, { method: 'DELETE', headers: { origin: 'http://evil.com' } });
+  assert.equal(noOrigin.status, 403);
+  ws.close();
+});
+
 test('input reaches the PTY and output comes back; exit is broadcast', async () => {
   const session = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
   const ws = open();

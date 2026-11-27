@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { createHandler, readJson, sendJson } from './src/http.js';
 import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
-import { findOnPath, validateCwd } from './src/launch.js';
+import { findOnPath, paneEnv, validateCwd } from './src/launch.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const MODULES = join(ROOT, 'node_modules');
@@ -40,8 +40,12 @@ export function startServer({
       const { cwd, cols, rows } = await readJson(req);
       const problem = validateCwd(cwd);
       if (problem) return sendJson(res, 400, { error: problem });
-      const session = manager.create({ command, cwd, cols: intOr(cols, 120), rows: intOr(rows, 32) });
+      const session = manager.create({ command, cwd, env: paneEnv(), cols: intOr(cols, 120), rows: intOr(rows, 32) });
       sendJson(res, 201, session);
+    },
+    'DELETE /api/sessions': (req, res, url) => {
+      const removed = manager.remove(url.searchParams.get('id'));
+      sendJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'no such session' });
     },
   };
   const mounts = [

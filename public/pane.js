@@ -6,8 +6,9 @@ export class Pane {
   /**
    * @param {{ id: string, cwd: string }} session
    * @param {{ send: (msg: object) => void }} conn
+   * @param {{ onClose: (pane: Pane) => void }} actions
    */
-  constructor(session, conn) {
+  constructor(session, conn, { onClose }) {
     this.id = session.id;
     this.conn = conn;
 
@@ -17,6 +18,7 @@ export class Pane {
       <header class="pane-head">
         <span class="pane-title"></span>
         <span class="pane-state muted"></span>
+        <button class="pane-close" type="button" title="Close session" aria-label="Close session">×</button>
       </header>
       <div class="pane-term"></div>
       <footer class="pane-strip"></footer>`;
@@ -24,6 +26,7 @@ export class Pane {
     this.el.querySelector('.pane-title').title = session.cwd;
     this.stateEl = this.el.querySelector('.pane-state');
     this.stripEl = this.el.querySelector('.pane-strip');
+    this.el.querySelector('.pane-close').addEventListener('click', () => onClose(this));
 
     this.term = new Terminal({
       cursorBlink: true,

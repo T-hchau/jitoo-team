@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { SessionManager, ensureSpawnHelperExecutable } from '../src/sessions.js';
+import { SessionManager, RingBuffer, ensureSpawnHelperExecutable } from '../src/sessions.js';
 
 ensureSpawnHelperExecutable();
 let manager;
@@ -89,6 +89,82 @@ test('spawn is injectable and env is passed through', () => {
   assert.equal(opts.env.A, '1');
   assert.equal(opts.env.TERM, 'xterm-256color');
   assert.equal(opts.cols, 90);
+});
+
+test('RingBuffer keeps only the newest characters', () => {
+  const rb = new RingBuffer(10);
+  assert.equal(rb.toString(), '');
+  rb.push('abc');
+  rb.push('defg');
+  assert.equal(rb.toString(), 'abcdefg');
+  rb.push('hijkl'); // 12 chars total → drop whole oldest chunk(s)
+  assert.equal(rb.toString(), 'defghijkl');
+  rb.push('0123456789XYZ'); // one chunk bigger than the limit → keep its tail
+  assert.equal(rb.toString(), '3456789XYZ');
+  rb.push('');
+  assert.equal(rb.toString().length, 10);
+});
+
+test('scrollback records PTY output and is empty for unknown ids', async () => {
+  manager = new SessionManager();
+  const { id } = manager.create({ command: '/bin/cat', cwd: '/tmp' });
+  const out = waitForOutput(manager, id, /remember-me/);
+  manager.write(id, 'remember-me\r');
+  await out;
+  assert.match(manager.scrollback(id), /remember-me/);
+  assert.equal(manager.scrollback('nope'), '');
+});
+
+/** Fake PTY that records calls; lets tests drive data/exit. */
+function fakeSpawn() {
+  const procs = [];
+  const spawn = () => {
+    const p = { resizes: [], killed: false, write() {}, resize(c, r) { this.resizes.push([c, r]); }, kill() { this.killed = true; } };
+    p.onData = (fn) => { p.emitData = fn; };
+    p.onExit = (fn) => { p.emitExit = fn; };
+    procs.push(p);
+    return p;
+  };
+  return { spawn, procs };
+}
+
+test('created and removed events fire; removing one leaves the others', () => {
+  const { spawn, procs } = fakeSpawn();
+  manager = new SessionManager({ spawn });
+  const created = [];
+  const removed = [];
+  manager.on('created', (s) => created.push(s.id));
+  manager.on('removed', (id) => removed.push(id));
+  const a = manager.create({ command: 'x', cwd: '/a' });
+  const b = manager.create({ command: 'x', cwd: '/b' });
+  assert.deepEqual(created, [a.id, b.id]);
+  manager.remove(a.id);
+  assert.deepEqual(removed, [a.id]);
+  assert.equal(procs[0].killed, true);
+  assert.equal(procs[1].killed, false);
+  assert.deepEqual(manager.list().map((s) => s.id), [b.id]);
+});
+
+test('removing an exited session does not kill again', () => {
+  const { spawn, procs } = fakeSpawn();
+  manager = new SessionManager({ spawn });
+  const { id } = manager.create({ command: 'x', cwd: '/a' });
+  procs[0].emitExit({ exitCode: 0 });
+  manager.remove(id);
+  assert.equal(procs[0].killed, false);
+});
+
+test('redraw shrinks by one column then restores the current size', async () => {
+  const { spawn, procs } = fakeSpawn();
+  manager = new SessionManager({ spawn });
+  const { id } = manager.create({ command: 'x', cwd: '/a', cols: 80, rows: 24 });
+  manager.resize(id, 100, 30);
+  assert.equal(manager.redraw(id, 5), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(procs[0].resizes, [[100, 30], [99, 30], [100, 30]]);
+  assert.equal(manager.redraw('nope'), false);
+  procs[0].emitExit({ exitCode: 0 });
+  assert.equal(manager.redraw(id), false, 'no redraw for exited sessions');
 });
 
 test('removeAll kills every running session', async () => {

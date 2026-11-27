@@ -1,5 +1,4 @@
 // SessionManager: owns the PTY processes. One entry per pane.
-// Emits 'output' (id, data) and 'exit' (id, exitCode).
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, statSync } from 'node:fs';
@@ -30,6 +29,36 @@ export function ensureSpawnHelperExecutable() {
   }
 }
 
+/** Keeps the newest `limit` characters of a stream. */
+export class RingBuffer {
+  #chunks = [];
+  #size = 0;
+
+  constructor(limit) {
+    this.limit = limit;
+  }
+
+  push(data) {
+    this.#chunks.push(data);
+    this.#size += data.length;
+    while (this.#size > this.limit && this.#chunks.length > 1) {
+      this.#size -= this.#chunks.shift().length;
+    }
+    if (this.#size > this.limit) {
+      // A single chunk larger than the limit: keep its tail.
+      this.#chunks[0] = this.#chunks[0].slice(this.#size - this.limit);
+      this.#size = this.limit;
+    }
+  }
+
+  toString() {
+    return this.#chunks.join('');
+  }
+}
+
+export const SCROLLBACK_CHARS = 256 * 1024;
+
+/** Emits 'created' (info), 'output' (id, data), 'exit' (id, exitCode), 'removed' (id). */
 export class SessionManager extends EventEmitter {
   #sessions = new Map();
   #spawn;
@@ -54,16 +83,42 @@ export class SessionManager extends EventEmitter {
       rows,
       env: { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
     });
-    const session = { id, cwd, command, proc, exited: false, exitCode: null };
+    const session = {
+      id, cwd, command, proc, cols, rows,
+      exited: false, exitCode: null,
+      scrollback: new RingBuffer(SCROLLBACK_CHARS),
+    };
     this.#sessions.set(id, session);
 
-    proc.onData((data) => this.emit('output', id, data));
+    proc.onData((data) => {
+      session.scrollback.push(data);
+      this.emit('output', id, data);
+    });
     proc.onExit(({ exitCode }) => {
       session.exited = true;
       session.exitCode = exitCode;
       this.emit('exit', id, exitCode);
     });
-    return this.info(id);
+    const info = this.info(id);
+    this.emit('created', info);
+    return info;
+  }
+
+  /** Recent output of a session ('' if unknown), for replay after a page reload. */
+  scrollback(id) {
+    return this.#sessions.get(id)?.scrollback.toString() ?? '';
+  }
+
+  /**
+   * Make a full-screen program repaint itself: shrink by one column, then restore.
+   * Replayed raw output alone can leave a redrawing interface garbled.
+   */
+  redraw(id, delayMs = 60) {
+    const s = this.#live(id);
+    if (!s || s.cols < 2) return false;
+    s.proc.resize(s.cols - 1, s.rows);
+    setTimeout(() => this.#live(id)?.proc.resize(s.cols, s.rows), delayMs);
+    return true;
   }
 
   /** Public view of a session (no process handle), or null. */
@@ -87,6 +142,8 @@ export class SessionManager extends EventEmitter {
   resize(id, cols, rows) {
     const s = this.#live(id);
     if (!s || !validSize(cols) || !validSize(rows)) return false;
+    s.cols = cols;
+    s.rows = rows;
     s.proc.resize(cols, rows);
     return true;
   }
@@ -95,8 +152,9 @@ export class SessionManager extends EventEmitter {
   remove(id) {
     const s = this.#sessions.get(id);
     if (!s) return false;
-    if (!s.exited) s.proc.kill();
     this.#sessions.delete(id);
+    if (!s.exited) s.proc.kill();
+    this.emit('removed', id);
     return true;
   }
 
