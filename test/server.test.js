@@ -169,7 +169,10 @@ test('Stop hook re-reads token totals from the transcript (inside projectsDir on
   try {
     await mkdir(join(dir, '-x'));
     const transcript = join(dir, '-x', 's.jsonl');
-    await writeFile(transcript, JSON.stringify({ type: 'assistant', message: { id: 'm1', usage: { input_tokens: 4, output_tokens: 6 } } }));
+    await writeFile(transcript, JSON.stringify({
+      type: 'assistant',
+      message: { id: 'm1', content: [{ type: 'text', text: '**Done.** Added the map.\n\nDetails…' }], usage: { input_tokens: 4, output_tokens: 6 } },
+    }));
     const { id } = local.manager.create({ command: '/bin/cat', cwd: '/tmp' });
     const post = (payload) => fetch(`http://127.0.0.1:${local.port}/api/report`, {
       method: 'POST',
@@ -178,6 +181,7 @@ test('Stop hook re-reads token totals from the transcript (inside projectsDir on
     });
     await post({ hook_event_name: 'Stop', transcript_path: transcript });
     assert.deepEqual(local.store.pane(id).tokens, { input: 4, output: 6, cacheRead: 0, cacheCreation: 0, messages: 1 });
+    assert.equal(local.store.pane(id).lastReply, 'Done. Added the map.', 'brief of the reply read in the same pass');
 
     // A transcript path outside projectsDir is never read.
     const { id: other } = local.manager.create({ command: '/bin/cat', cwd: '/tmp' });

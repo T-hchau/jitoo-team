@@ -14,12 +14,13 @@ import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLine
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
 import { DEFAULT_CONNECTIONS_FILE, readConnections, watchConnections } from './src/connections.js';
-import { PROJECTS_DIR, listSessions, transcriptUsage } from './src/transcripts.js';
+import { PROJECTS_DIR, listSessions, transcriptDigest } from './src/transcripts.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
 import { activitySource } from './src/status/sources/activity.js';
 import { statuslineSource } from './src/status/sources/statusline.js';
 import { tokensSource } from './src/status/sources/tokens.js';
+import { replySource } from './src/status/sources/reply.js';
 import { ptySource } from './src/status/sources/pty.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +31,7 @@ export const DEFAULT_PORT = 7420;
 export const DEFAULT_REGISTRY_FILE = join(ROOT, 'data', 'sessions.json');
 
 /** Status sources, applied in order. Add a source here to feed new data into the dashboard. */
-export const SOURCES = [hooksSource, activitySource, statuslineSource, tokensSource, ptySource];
+export const SOURCES = [hooksSource, activitySource, statuslineSource, tokensSource, replySource, ptySource];
 
 /** Hook events after which token totals are re-read from the transcript. */
 const TOKEN_REFRESH_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
@@ -134,9 +135,12 @@ export function startServer({
     return true;
   }
 
+  /** Re-read the transcript: token totals, plus a brief of Claude's latest reply. */
   async function refreshTokens(paneId) {
-    const totals = await transcriptUsage(store.pane(paneId).transcriptPath, projectsDir);
-    if (totals) store.apply({ paneId, kind: 'tokens', payload: totals });
+    const digest = await transcriptDigest(store.pane(paneId).transcriptPath, projectsDir);
+    if (!digest) return;
+    store.apply({ paneId, kind: 'tokens', payload: digest.usage });
+    if (digest.reply) store.apply({ paneId, kind: 'reply', payload: { text: digest.reply } });
   }
 
   const routes = {

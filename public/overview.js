@@ -10,9 +10,9 @@ import { botMarkup, hueFor } from './bot.js';
  */
 export const LANES = [
   { id: 'needs', label: 'Needs you', pill: 'Needs you', statuses: ['needs-input'], verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'No bot is waiting on you.' },
-  { id: 'done', label: 'Your turn', pill: 'Done', statuses: ['idle'], verb: 'Finished', pick: ['prompt', 'current'], empty: 'No bot has finished yet.' },
+  { id: 'done', label: 'Your turn', pill: 'Done', statuses: ['idle'], verb: 'Finished', pick: ['reply', 'prompt', 'current'], empty: 'No bot has finished yet.' },
   { id: 'working', label: 'Working', pill: 'Working', statuses: ['working', 'starting'], verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'No bot is busy right now.' },
-  { id: 'stopped', label: 'Off duty', pill: 'Off duty', statuses: ['exited', 'ended'], verb: 'Last asked', pick: ['prompt'], empty: 'The whole crew is on shift.' },
+  { id: 'stopped', label: 'Off duty', pill: 'Off duty', statuses: ['exited', 'ended'], verb: 'Last asked', pick: ['reply', 'prompt'], empty: 'The whole crew is on shift.' },
 ];
 const FALLBACK_LANE = LANES.find((l) => l.id === 'working');
 
@@ -26,13 +26,16 @@ const FIELDS = {
   current: (s) => s.tasks?.current,
   activity: (s) => s.activity,
   prompt: (s) => (s.lastPrompt ? `“${s.lastPrompt}”` : null),
+  reply: (s) => s.lastReply,
 };
+/** Fields that read better with their own lead-in than with the lane's verb. */
+const FIELD_VERBS = { reply: 'Result:' };
 
 /** { verb, text } describing the session for its lane, or null when nothing is known yet. */
 export function summaryOf(state, lane) {
   for (const key of lane.pick) {
     const text = FIELDS[key](state ?? {});
-    if (text) return { verb: lane.verb, text };
+    if (text) return { verb: FIELD_VERBS[key] ?? lane.verb, text };
   }
   return null;
 }

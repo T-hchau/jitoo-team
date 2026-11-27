@@ -139,12 +139,78 @@ export async function listSessions(cwd, { projectsDir = PROJECTS_DIR, limit = 30
   return out;
 }
 
-/** Token totals for a transcript file, or null if it can't be read. */
-export async function transcriptUsage(path, projectsDir = PROJECTS_DIR) {
+const REPLY_CHARS = 260;
+
+/** The text blocks of one transcript entry, joined; '' when it has none (e.g. only tool calls). */
+function textOf(entry) {
+  const content = entry?.message?.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+}
+
+/**
+ * Markdown → the first paragraph as one plain line, clipped at a word boundary.
+ * Claude's replies usually open with the outcome, so this reads as "what it did".
+ */
+export function briefOf(markdown, max = REPLY_CHARS) {
+  const paragraphs = String(markdown ?? '')
+    .replace(/```[\s\S]*?(```|$)/g, '\n\n') // code blocks
+    .split(/\n\s*\n/)
+    .map((p) => p.split('\n')
+      .filter((line) => !/^\s*(\||#{1,6}\s*$|---+\s*$)/.test(line)) // tables, bare rules
+      .map((line) => line.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, '')) // heading, quote, list markers
+      .join(' '))
+    .map((p) => p
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // links → their text
+      .replace(/(\*\*|__)(.+?)\1/g, '$2') // bold
+      .replace(/`([^`]+)`/g, '$1') // inline code
+      .replace(/\s+/g, ' ')
+      .trim())
+    .filter(Boolean);
+  const first = paragraphs[0];
+  if (!first) return null;
+  if (first.length <= max) return first;
+  const cut = first.slice(0, max - 1);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > max / 2 ? cut.lastIndexOf(' ') : cut.length)}…`;
+}
+
+/**
+ * Brief of Claude's latest reply: the last assistant message that said something (one API
+ * message can span several lines, one per content block, sharing its id). Null if none yet.
+ */
+export function lastReply(text) {
+  const entries = [];
+  for (const line of String(text ?? '').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      entries.push(JSON.parse(line));
+    } catch {
+      // partial line while Claude is writing, or junk
+    }
+  }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.type !== 'assistant' || !textOf(e).trim()) continue;
+    const id = e.message?.id;
+    const parts = id === undefined ? [e] : entries.filter((x) => x?.type === 'assistant' && x.message?.id === id);
+    return briefOf(parts.map(textOf).join('\n'));
+  }
+  return null;
+}
+
+/** Token totals and a brief of the latest reply, from one read of the transcript; null if unreadable. */
+export async function transcriptDigest(path, projectsDir = PROJECTS_DIR) {
   if (!isTranscriptPath(path, projectsDir)) return null;
   try {
-    return sumUsage(await readFile(path, 'utf8'));
+    const text = await readFile(path, 'utf8');
+    return { usage: sumUsage(text), reply: lastReply(text) };
   } catch {
     return null;
   }
+}
+
+/** Token totals for a transcript file, or null if it can't be read. */
+export async function transcriptUsage(path, projectsDir = PROJECTS_DIR) {
+  return (await transcriptDigest(path, projectsDir))?.usage ?? null;
 }
