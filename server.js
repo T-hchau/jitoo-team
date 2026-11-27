@@ -36,6 +36,8 @@ const TOKEN_REFRESH_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
  * before Claude Code has written the turn's final assistant line to the transcript.
  */
 const STATUSLINE_TOKEN_REFRESH_MS = 5000;
+/** Grace period before auto-stop, long enough to survive a page reload. */
+const AUTO_STOP_MS = 10_000;
 
 /** The user's statusLine from ~/.claude/settings.json (read only), or null. */
 function readUserStatusLine() {
@@ -70,6 +72,8 @@ export function claudeLauncher(command) {
  * @param {string} [opts.registryFile]  where resumable panes are remembered
  * @param {string} [opts.projectsDir]   where transcripts may be read from (tests override)
  * @param {number} [opts.statuslineRefreshMs]  min gap between statusline-triggered token refreshes
+ * @param {number} [opts.autoStopMs]  if set, call onIdle once no page has been connected for this long
+ * @param {() => void} [opts.onIdle]
  */
 export function startServer({
   port = DEFAULT_PORT,
@@ -79,6 +83,8 @@ export function startServer({
   registryFile = DEFAULT_REGISTRY_FILE,
   projectsDir = PROJECTS_DIR,
   statuslineRefreshMs = STATUSLINE_TOKEN_REFRESH_MS,
+  autoStopMs,
+  onIdle = () => {},
 } = {}) {
   if (!launcher) {
     const claude = findOnPath('claude');
@@ -188,6 +194,19 @@ export function startServer({
   manager.on('created', sendDormant);
   manager.on('removed', sendDormant);
 
+  // "Closing the app" = the last page disconnects. Wait a bit so a page reload doesn't count.
+  if (autoStopMs) {
+    let idleTimer;
+    wss.on('connection', (ws) => {
+      clearTimeout(idleTimer);
+      ws.on('close', () => {
+        if (wss.clients.size > 0) return;
+        idleTimer = setTimeout(() => { if (wss.clients.size === 0) onIdle(); }, autoStopMs);
+      });
+    });
+    server.on('close', () => clearTimeout(idleTimer));
+  }
+
   const close = () => {
     manager.removeAll();
     for (const client of wss.clients) client.terminate();
@@ -209,12 +228,22 @@ function intOr(value, fallback) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
-  startServer({ port })
+  // Set by the Desktop app's launcher: stop when the last Claude Team tab is closed.
+  const autoStop = process.env.CLAUDE_TEAM_AUTO_STOP === '1';
+  let shutdown = () => process.exit(0);
+  startServer({
+    port,
+    autoStopMs: autoStop ? AUTO_STOP_MS : undefined,
+    onIdle: () => {
+      console.log('No Claude Team page open: stopping.');
+      shutdown();
+    },
+  })
     .then((app) => {
-      console.log(`Claude Team running at http://${HOST}:${app.port}`);
-      const shutdown = () => app.close().then(() => process.exit(0));
-      process.on('SIGINT', shutdown);
-      process.on('SIGTERM', shutdown);
+      console.log(`Claude Team running at http://${HOST}:${app.port}${autoStop ? ' (stops when its last tab closes)' : ''}`);
+      shutdown = () => app.close().then(() => process.exit(0));
+      process.on('SIGINT', () => shutdown());
+      process.on('SIGTERM', () => shutdown());
     })
     .catch((err) => {
       console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Try PORT=<other> npm start.` : err.message);
