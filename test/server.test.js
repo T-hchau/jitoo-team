@@ -242,7 +242,9 @@ test('PTY exit marks the pane exited', async () => {
   });
   const { id } = app.manager.create({ command: '/bin/sh', args: ['-c', 'exit 2'], cwd: '/tmp' });
   await exited;
-  assert.deepEqual(app.store.pane(id), { status: 'exited', exitCode: 2 });
+  const { statusSince, ...state } = app.store.pane(id);
+  assert.deepEqual(state, { status: 'exited', exitCode: 2 });
+  assert.equal(typeof statusSince, 'number', 'status change is timestamped');
   app.manager.remove(id);
   assert.equal(app.store.pane(id).status, 'starting', 'state forgotten after removal');
 });

@@ -9,11 +9,14 @@ export const INITIAL_PANE = Object.freeze({ status: 'starting' });
 export class StatusStore extends EventEmitter {
   #panes = new Map();
   #sources;
+  #now;
   account = {};
 
-  constructor(sources) {
+  /** @param {object[]} sources  @param {{ now?: () => number }} [opts] clock for statusSince (tests) */
+  constructor(sources, { now = Date.now } = {}) {
     super();
     this.#sources = sources;
+    this.#now = now;
   }
 
   pane(paneId) {
@@ -28,6 +31,7 @@ export class StatusStore extends EventEmitter {
     const accountBefore = JSON.stringify(this.account);
     let state = before;
     for (const source of handlers) state = source.apply(state, evt, this.account) ?? state;
+    if (state.status !== before.status) state = { ...state, statusSince: this.#now() };
     if (state !== before) {
       this.#panes.set(evt.paneId, state);
       this.emit('pane', evt.paneId, state);

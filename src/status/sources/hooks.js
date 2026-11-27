@@ -27,8 +27,11 @@ function statusFor(payload, current) {
   return STATUS_BY_EVENT[event] ?? current;
 }
 
+/** Is this a hook report with an event name? Shared by every hook-driven source. */
+export const isHookEvent = (evt) => evt.kind === 'hook' && !!evt.payload && typeof evt.payload.hook_event_name === 'string';
+
 export const hooksSource = {
-  match: (evt) => evt.kind === 'hook' && evt.payload && typeof evt.payload.hook_event_name === 'string',
+  match: isHookEvent,
   apply(pane, { payload }) {
     const next = { ...pane, status: statusFor(payload, pane.status) };
     if (typeof payload.session_id === 'string') next.claudeSessionId = payload.session_id;
