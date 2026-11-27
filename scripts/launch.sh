@@ -6,7 +6,6 @@ set -u
 ROOT="${0:A:h:h}"
 PORT="${PORT:-7420}"
 URL="http://127.0.0.1:$PORT"
-CHROME="/Applications/Google Chrome.app"
 
 is_up() { curl -s -o /dev/null --max-time 1 "$URL/api/health"; }
 
@@ -25,12 +24,6 @@ fi
 
 [[ "${1:-}" == "--no-open" ]] && { echo "Claude Team is running at $URL"; exit 0; }
 
-# An app window (no tabs or address bar) in the Chrome that is already running: launching the
-# Chrome binary again hands the request to the running Chrome instead of starting a second copy.
-# If Chrome isn't running, this starts it. Default browser if there is no Chrome.
-if [[ -x "$CHROME/Contents/MacOS/Google Chrome" ]]; then
-  nohup "$CHROME/Contents/MacOS/Google Chrome" --app="$URL" > /dev/null 2>&1 < /dev/null &
-  disown
-else
-  open "$URL"
-fi
+# Run by hand (npm run open): open the dashboard in the default browser.
+# The Desktop app passes --no-open and shows it in its own window instead.
+open "$URL"

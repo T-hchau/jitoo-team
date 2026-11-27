@@ -85,6 +85,10 @@ body { display: flex; flex-direction: column; }
   font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px;
 }
 .pane-close:hover { color: var(--error); }
+.pane-close.armed {
+  font-size: 12px; font-weight: 600; color: #1a1a1a; background: var(--error);
+  border-radius: 4px; padding: 2px 8px;
+}
 
 .pane {
   display: flex; flex-direction: column; min-height: 0; min-width: 0;

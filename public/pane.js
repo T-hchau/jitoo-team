@@ -28,7 +28,23 @@ export class Pane {
     this.el.querySelector('.pane-title').textContent = session.cwd.split('/').filter(Boolean).pop() ?? '/';
     this.el.querySelector('.pane-title').title = session.cwd;
     this.stripEl = this.el.querySelector('.pane-strip');
-    this.el.querySelector('.pane-close').addEventListener('click', () => onClose(this));
+    // Stopping a running session takes two clicks (× then "Stop?"): no browser confirm() needed,
+    // which a native app window can't show.
+    const closeBtn = this.el.querySelector('.pane-close');
+    let armTimer;
+    closeBtn.addEventListener('click', () => {
+      if (this.exited || closeBtn.classList.contains('armed')) {
+        clearTimeout(armTimer);
+        onClose(this);
+        return;
+      }
+      closeBtn.classList.add('armed');
+      closeBtn.textContent = 'Stop?';
+      armTimer = setTimeout(() => {
+        closeBtn.classList.remove('armed');
+        closeBtn.textContent = '×';
+      }, 3000);
+    });
     this.resumeBtn = this.el.querySelector('.pane-resume');
     this.resumeBtn.addEventListener('click', () => onResume(this));
 

@@ -46,7 +46,7 @@ async function startSession(body) {
 
 async function resumePane(pane) {
   const error = await startSession({ cwd: pane.cwd, resumeId: pane.state.claudeSessionId, replacePaneId: pane.id });
-  if (error) alert(`Could not resume: ${error}`);
+  if (error) formError.textContent = `Could not resume: ${error}`;
 }
 
 function renderDormant(list) {
@@ -61,7 +61,7 @@ function renderDormant(list) {
     resume.textContent = '↻ Resume';
     resume.addEventListener('click', async () => {
       const error = await startSession({ cwd: entry.cwd, resumeId: entry.claudeSessionId, replacePaneId: entry.paneId });
-      if (error) alert(`Could not resume: ${error}`);
+      if (error) formError.textContent = `Could not resume: ${error}`;
     });
     const forget = document.createElement('button');
     forget.type = 'button';
@@ -121,7 +121,6 @@ async function showHistory() {
 }
 
 async function closePane(pane) {
-  if (!pane.exited && !confirm('Stop this Claude session?')) return;
   const res = await fetch(`/api/sessions?id=${encodeURIComponent(pane.id)}`, { method: 'DELETE' });
   if (res.status === 404) removePane(pane.id); // already gone on the server
 }
