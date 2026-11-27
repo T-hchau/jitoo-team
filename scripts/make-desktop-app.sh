@@ -6,6 +6,8 @@ ROOT="${0:A:h:h}"
 APP="$HOME/Desktop/Claude Team.app"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 WORK="$(mktemp -d)"
+# Exactly what the app runs (also used by scripts/app-selftest.sh).
+APP_COMMAND="/bin/zsh -l '$ROOT/scripts/launch.sh'"
 trap 'rm -rf "$WORK"' EXIT
 
 # 1. Icon: render scripts/icon.html to a transparent 1024px PNG, then build an .icns.
@@ -20,9 +22,14 @@ done
 iconutil -c icns "$WORK/icon.iconset" -o "$WORK/icon.icns"
 cp "$WORK/icon.png" "$ROOT/scripts/icon.png"
 
-# 2. App: an AppleScript applet that runs launch.sh through a login shell (so PATH has node/claude).
-rm -rf "$APP"
-osacompile -o "$APP" -e "do shell script \"/bin/zsh -lc \" & quoted form of \"$ROOT/scripts/launch.sh\""
+# 2. App: an AppleScript applet that runs launch.sh with a login zsh (so PATH has node/claude).
+#    The script is passed to zsh as a file, so it needs no execute permission.
+if [[ -e "$APP" ]] && ! rm -rf "$APP" 2>/dev/null; then
+  echo "macOS won't let this script replace an app that has already been opened (App Management protection)." >&2
+  echo "Drag \"$APP\" to the Trash, then run: npm run desktop-app" >&2
+  exit 1
+fi
+osacompile -o "$APP" -e "do shell script \"$APP_COMMAND\""
 cp "$WORK/icon.icns" "$APP/Contents/Resources/applet.icns"
 # Newer macOS prefers the asset catalog (default script icon) over applet.icns: drop it.
 rm -f "$APP/Contents/Resources/Assets.car"

@@ -13,6 +13,7 @@
     "open": "zsh scripts/launch.sh",
     "stop": "zsh scripts/stop.sh",
     "desktop-app": "zsh scripts/make-desktop-app.sh",
+    "app-selftest": "zsh scripts/app-selftest.sh",
     "test": "node --test --test-timeout=15000 \"test/*.test.js\""
   },
   "dependencies": {
