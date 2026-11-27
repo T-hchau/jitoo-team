@@ -81,6 +81,7 @@ export function claudeLauncher(command) {
  * @param {(o: {defaultDir: string}) => Promise<{path?: string, cancelled?: boolean}>} [opts.pickFolder]
  * @param {string} [opts.connectionsFile]  project connections shown on the map (tests override)
  * @param {number} [opts.connectionsPollMs]
+ * @param {boolean} [opts.autoResume]  on start, resume every saved session you didn't end yourself
  */
 export function startServer({
   port = DEFAULT_PORT,
@@ -95,6 +96,7 @@ export function startServer({
   pickFolder = chooseFolder,
   connectionsFile = DEFAULT_CONNECTIONS_FILE,
   connectionsPollMs = 500,
+  autoResume = false,
 } = {}) {
   if (!launcher) {
     const claude = findOnPath('claude');
@@ -109,6 +111,12 @@ export function startServer({
   const registry = new Registry(registryFile);
 
   manager.on('exit', (id, exitCode) => store.apply({ paneId: id, kind: 'pty-exit', payload: { exitCode } }));
+  // A session whose process ends while the server runs was ended by you (/exit, Ctrl-D): don't
+  // bring it back on the next start. Exits caused by the server shutting down don't count.
+  let stopping = false;
+  manager.on('exit', (id) => {
+    if (!stopping && registry.get(id)) registry.upsert({ paneId: id, ended: true });
+  });
   manager.on('removed', (id) => store.forget(id));
   // Keep the resume id current: it changes on /clear, and `--resume` may continue under a new id.
   store.on('pane', (id, state) => {
@@ -143,26 +151,43 @@ export function startServer({
     if (digest.reply) store.apply({ paneId, kind: 'reply', payload: { text: digest.reply } });
   }
 
+  /**
+   * Start a pane (or resume a Claude session in one). replacePaneId retires the exited/dormant
+   * pane being resumed so it isn't listed twice. Returns the session, or { error }.
+   */
+  function startPane({ cwd, cols, rows, resumeId, replacePaneId }) {
+    const problem = validateCwd(cwd);
+    if (problem) return { error: problem };
+    if (resumeId !== undefined && !isSessionId(resumeId)) return { error: 'invalid session id' };
+
+    const paneId = randomUUID();
+    const { claudeSessionId, ...launch } = launcher({ paneId, serverUrl: `http://${HOST}:${getPort()}`, token, resumeId });
+    if (typeof replacePaneId === 'string') {
+      manager.remove(replacePaneId);
+      registry.remove(replacePaneId);
+    }
+    const session = manager.create({ id: paneId, cwd, ...launch, cols: intOr(cols, 120), rows: intOr(rows, 32) });
+    registry.upsert({ paneId, cwd, claudeSessionId });
+    return session;
+  }
+
+  /** Bring back every saved session that was still running when the server last stopped. */
+  function resumeSaved() {
+    for (const e of dormant()) {
+      if (e.ended) continue;
+      const result = startPane({ cwd: e.cwd, resumeId: e.claudeSessionId, replacePaneId: e.paneId });
+      if (result.error) console.error(`Could not resume ${e.cwd}: ${result.error}`);
+    }
+  }
+
   const routes = {
     'GET /api/health': (req, res) => sendJson(res, 200, { ok: true }),
     'GET /api/sessions': (req, res) => sendJson(res, 200, manager.list()),
-    // Start a pane. With resumeId it continues that Claude session; replacePaneId retires the
-    // exited/dormant pane being resumed so it isn't listed twice.
+    // Start a pane. With resumeId it continues that Claude session.
     'POST /api/sessions': async (req, res) => {
       const { cwd, cols, rows, resumeId, replacePaneId } = await readJson(req);
-      const problem = validateCwd(cwd);
-      if (problem) return sendJson(res, 400, { error: problem });
-      if (resumeId !== undefined && !isSessionId(resumeId)) return sendJson(res, 400, { error: 'invalid session id' });
-
-      const paneId = randomUUID();
-      const { claudeSessionId, ...launch } = launcher({ paneId, serverUrl: `http://${HOST}:${getPort()}`, token, resumeId });
-      if (typeof replacePaneId === 'string') {
-        manager.remove(replacePaneId);
-        registry.remove(replacePaneId);
-      }
-      const session = manager.create({ id: paneId, cwd, ...launch, cols: intOr(cols, 120), rows: intOr(rows, 32) });
-      registry.upsert({ paneId, cwd, claudeSessionId });
-      sendJson(res, 201, session);
+      const result = startPane({ cwd, cols, rows, resumeId, replacePaneId });
+      sendJson(res, result.error ? 400 : 201, result);
     },
     // Closing a pane is deliberate: stop it and forget it (server shutdown keeps entries).
     'DELETE /api/sessions': (req, res, url) => {
@@ -242,6 +267,7 @@ export function startServer({
   }
 
   const close = () => {
+    stopping = true; // these exits are ours, not the user's: sessions stay resumable
     manager.removeAll();
     for (const client of wss.clients) client.terminate();
     return new Promise((r) => server.close(r));
@@ -251,6 +277,7 @@ export function startServer({
     server.once('error', reject);
     server.listen(port, HOST, () => {
       server.off('error', reject);
+      if (autoResume) resumeSaved(); // needs the port: panes report back to it
       resolvePromise({ server, token, port: getPort(), manager, store, registry, close });
     });
   });
@@ -267,6 +294,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let shutdown = () => process.exit(0);
   startServer({
     port,
+    autoResume: true,
     autoStopMs: autoStop ? AUTO_STOP_MS : undefined,
     onIdle: () => {
       console.log('No Claude Team page open: stopping.');

@@ -136,3 +136,62 @@ test('an exited pane can be resumed in place of itself', async () => {
     await app.close();
   }
 });
+
+/** Wait until cond() is true (PTY exits arrive asynchronously). */
+async function until(cond, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(cond(), 'condition not met in time');
+}
+
+test('autoResume: sessions running at shutdown come back; ones you ended do not', async () => {
+  const registryFile = tempRegistryFile();
+  const first = await startServer({ port: 0, launcher: catLauncher, registryFile });
+  const c1 = client(first);
+  const keep = await (await c1.post('/api/sessions', { cwd: '/tmp' })).json();
+  const quit = await (await c1.post('/api/sessions', { cwd: '/tmp' })).json();
+  first.manager.write(quit.id, '\x04'); // Ctrl-D: the user ends this one
+  await until(() => first.registry.get(quit.id)?.ended === true);
+  const keepSid = first.registry.get(keep.id).claudeSessionId;
+  await first.close();
+  assert.equal(first.registry.get(keep.id).ended, undefined, 'exits caused by shutdown do not count as ended');
+
+  const { launcher, calls } = recordingLauncher();
+  const second = await startServer({ port: 0, launcher, registryFile, autoResume: true });
+  try {
+    assert.deepEqual(calls.map((c) => c.resumeId), [keepSid], 'only the running session is resumed');
+    const running = second.manager.list();
+    assert.equal(running.length, 1);
+    assert.equal(second.registry.get(running[0].id).claudeSessionId, keepSid);
+    assert.equal(second.registry.get(keep.id), null, 'old entry replaced, not duplicated');
+    assert.deepEqual((await client(second).get('/api/dormant')).map((e) => e.paneId), [quit.id], 'ended one stays paused');
+  } finally {
+    await second.close();
+  }
+});
+
+test('autoResume is off by default, and a missing folder is skipped, not fatal', async () => {
+  const registryFile = tempRegistryFile();
+  const seed = await startServer({ port: 0, launcher: catLauncher, registryFile });
+  seed.registry.upsert({ paneId: 'gone', cwd: '/no/such/folder', claudeSessionId: SID });
+  seed.registry.upsert({ paneId: 'ok', cwd: '/tmp', claudeSessionId: SID });
+  await seed.close();
+
+  const off = await startServer({ port: 0, launcher: catLauncher, registryFile });
+  assert.equal(off.manager.list().length, 0, 'nothing resumed without autoResume');
+  await off.close();
+
+  const errors = [];
+  const original = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  const on = await startServer({ port: 0, launcher: catLauncher, registryFile, autoResume: true });
+  console.error = original;
+  try {
+    assert.equal(on.manager.list().length, 1);
+    assert.equal(on.manager.list()[0].cwd, '/tmp');
+    assert.ok(on.registry.get('gone'), 'unresumable entry kept as a paused session');
+    assert.match(errors.join('\n'), /Could not resume \/no\/such\/folder: folder does not exist/);
+  } finally {
+    await on.close();
+  }
+});
