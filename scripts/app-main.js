@@ -77,7 +77,8 @@ function showFolderPanel(defaultDir) {
     panel.prompt = 'Choose';
     if (typeof defaultDir === 'string' && defaultDir.startsWith('/')) panel.directoryURL = $.NSURL.fileURLWithPath(defaultDir);
     $.NSApp.activateIgnoringOtherApps(true);
-    if (panel.runModal === MODAL_OK) path = ObjC.unwrap(panel.URL.path);
+    // The JXA bridge returns integers as strings ("1"), so compare as numbers.
+    if (Number(panel.runModal) === MODAL_OK) path = ObjC.unwrap(panel.URL.path);
     else if (Date.now() - started < FAST_CANCEL_MS) error = 'The folder panel did not appear.';
   } catch (e) {
     error = `Could not open the folder panel: ${e}`;
