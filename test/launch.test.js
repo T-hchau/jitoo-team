@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildLaunch, buildPaneSettings, findOnPath, paneEnv, REPORTED_HOOKS, shellQuote, userStatusLineFrom, validateCwd,
+  buildLaunch, buildPaneSettings, findOnPath, isSessionId, paneEnv, REPORTED_HOOKS, shellQuote, userStatusLineFrom, validateCwd,
 } from '../src/launch.js';
 
 test('shellQuote survives spaces and quotes', () => {
@@ -35,6 +35,24 @@ test('userStatusLineFrom reads only a usable command statusLine', () => {
   assert.equal(userStatusLineFrom('{"statusLine":{"type":"command","command":"  "}}'), null);
   assert.equal(userStatusLineFrom('not json'), null);
   assert.equal(userStatusLineFrom('null'), null);
+});
+
+test('buildLaunch: resume uses --resume and reports that id', () => {
+  const id = '12345678-90ab-cdef-1234-567890abcdef';
+  const base = { paneId: 'p', sessionId: 'fresh', serverUrl: 'u', token: 't', settings: {}, baseEnv: {} };
+  const resumed = buildLaunch({ ...base, resumeId: id });
+  assert.deepEqual(resumed.args.slice(0, 2), ['--resume', id]);
+  assert.equal(resumed.claudeSessionId, id);
+  assert.equal(buildLaunch(base).claudeSessionId, 'fresh');
+  for (const bad of ['--dangerously-skip-permissions', '', 'abc', `${id} x`, 42]) {
+    assert.throws(() => buildLaunch({ ...base, resumeId: bad }), /invalid session id/, String(bad));
+  }
+});
+
+test('isSessionId accepts UUIDs only', () => {
+  assert.equal(isSessionId('12345678-90AB-cdef-1234-567890abcdef'), true);
+  assert.equal(isSessionId('12345678-90ab-cdef-1234-567890abcde'), false);
+  assert.equal(isSessionId(undefined), false);
 });
 
 test('buildLaunch passes the user statusline command only when there is one', () => {

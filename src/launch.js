@@ -67,17 +67,29 @@ export function userStatusLineFrom(settingsText) {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Claude session ids are UUIDs; anything else is rejected before it reaches argv. */
+export function isSessionId(value) {
+  return typeof value === 'string' && UUID.test(value);
+}
+
 /**
- * argv and env for one pane.
- * @param {{ paneId: string, sessionId: string, serverUrl: string, token: string, settings: object,
- *           userStatusLineCommand?: string, baseEnv?: object }} opts
+ * argv and env for one pane. A new pane gets a fresh `--session-id` (so it is resumable from
+ * the start); a resumed pane uses `--resume <id>`.
+ * @param {{ paneId: string, sessionId: string, resumeId?: string, serverUrl: string, token: string,
+ *           settings: object, userStatusLineCommand?: string, baseEnv?: object }} opts
+ * @returns {{ args: string[], env: object, claudeSessionId: string }}
  */
-export function buildLaunch({ paneId, sessionId, serverUrl, token, settings, userStatusLineCommand, baseEnv = process.env }) {
+export function buildLaunch({ paneId, sessionId, resumeId, serverUrl, token, settings, userStatusLineCommand, baseEnv = process.env }) {
+  if (resumeId !== undefined && !isSessionId(resumeId)) throw new Error('invalid session id');
   const env = { ...paneEnv(baseEnv), CLAUDE_TEAM_URL: serverUrl, CLAUDE_TEAM_TOKEN: token, CLAUDE_TEAM_PANE: paneId };
   if (userStatusLineCommand) env.CLAUDE_TEAM_USER_STATUSLINE = userStatusLineCommand;
+  const sessionArgs = resumeId ? ['--resume', resumeId] : ['--session-id', sessionId];
   return {
-    args: ['--session-id', sessionId, '--settings', JSON.stringify(settings)],
+    args: [...sessionArgs, '--settings', JSON.stringify(settings)],
     env,
+    claudeSessionId: resumeId ?? sessionId,
   };
 }
 

@@ -1,20 +1,22 @@
-// Claude Team server: binds to loopback only and wires HTTP, WebSocket, PTY sessions and status.
+// Claude Team server: binds to loopback only and wires HTTP, WebSocket, PTY sessions,
+// status reporting and the resume registry.
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createHandler, readJson, sendJson } from './src/http.js';
+import { tokenMatches } from './src/guard.js';
 import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { buildLaunch, buildPaneSettings, findOnPath, userStatusLineFrom, validateCwd } from './src/launch.js';
-import { statuslineSource } from './src/status/sources/statusline.js';
-import { tokensSource } from './src/status/sources/tokens.js';
+import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
+import { Registry } from './src/registry.js';
 import { PROJECTS_DIR, transcriptUsage } from './src/transcripts.js';
-import { tokenMatches } from './src/guard.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
+import { statuslineSource } from './src/status/sources/statusline.js';
+import { tokensSource } from './src/status/sources/tokens.js';
 import { ptySource } from './src/status/sources/pty.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -22,6 +24,7 @@ const MODULES = join(ROOT, 'node_modules');
 const REPORT_SCRIPT = join(ROOT, 'bin', 'report.js');
 export const HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7420;
+export const DEFAULT_REGISTRY_FILE = join(ROOT, 'data', 'sessions.json');
 
 /** Status sources, applied in order. Add a source here to feed new data into the dashboard. */
 export const SOURCES = [hooksSource, statuslineSource, tokensSource, ptySource];
@@ -47,10 +50,10 @@ function readUserStatusLine() {
 export function claudeLauncher(command) {
   const userStatusLine = readUserStatusLine();
   const settings = buildPaneSettings({ nodePath: process.execPath, reportScript: REPORT_SCRIPT, userStatusLine });
-  return ({ paneId, serverUrl, token }) => ({
+  return ({ paneId, serverUrl, token, resumeId }) => ({
     command,
     ...buildLaunch({
-      paneId, sessionId: randomUUID(), serverUrl, token, settings,
+      paneId, sessionId: randomUUID(), resumeId, serverUrl, token, settings,
       userStatusLineCommand: userStatusLine?.command,
     }),
   });
@@ -61,9 +64,11 @@ export function claudeLauncher(command) {
  * @param {object} [opts]
  * @param {number} [opts.port]      0 picks a free port (tests)
  * @param {string} [opts.token]     secret hook reports must present
- * @param {(ctx: {paneId: string, serverUrl: string, token: string}) => {command: string, args: string[], env: object}} [opts.launcher]
+ * @param {(ctx: {paneId: string, serverUrl: string, token: string, resumeId?: string}) =>
+ *         {command: string, args: string[], env: object, claudeSessionId: string}} [opts.launcher]
  * @param {SessionManager} [opts.manager]
- * @param {string} [opts.projectsDir]  where transcripts may be read from (tests override)
+ * @param {string} [opts.registryFile]  where resumable panes are remembered
+ * @param {string} [opts.projectsDir]   where transcripts may be read from (tests override)
  * @param {number} [opts.statuslineRefreshMs]  min gap between statusline-triggered token refreshes
  */
 export function startServer({
@@ -71,6 +76,7 @@ export function startServer({
   token = randomBytes(24).toString('hex'),
   launcher,
   manager = new SessionManager(),
+  registryFile = DEFAULT_REGISTRY_FILE,
   projectsDir = PROJECTS_DIR,
   statuslineRefreshMs = STATUSLINE_TOKEN_REFRESH_MS,
 } = {}) {
@@ -84,9 +90,20 @@ export function startServer({
   const server = createServer();
   const getPort = () => server.address().port;
   const store = new StatusStore(SOURCES);
+  const registry = new Registry(registryFile);
 
   manager.on('exit', (id, exitCode) => store.apply({ paneId: id, kind: 'pty-exit', payload: { exitCode } }));
   manager.on('removed', (id) => store.forget(id));
+  // Keep the resume id current: it changes on /clear, and `--resume` may continue under a new id.
+  store.on('pane', (id, state) => {
+    const entry = registry.get(id);
+    if (entry && state.claudeSessionId && state.claudeSessionId !== entry.claudeSessionId) {
+      registry.upsert({ paneId: id, claudeSessionId: state.claudeSessionId });
+    }
+  });
+
+  /** Registry entries with no running pane: shown as "Resume" chips. */
+  const dormant = () => registry.all().filter((e) => !manager.info(e.paneId));
 
   const lastTokenRefresh = new Map();
   manager.on('removed', (id) => lastTokenRefresh.delete(id));
@@ -108,18 +125,36 @@ export function startServer({
   const routes = {
     'GET /api/health': (req, res) => sendJson(res, 200, { ok: true }),
     'GET /api/sessions': (req, res) => sendJson(res, 200, manager.list()),
+    // Start a pane. With resumeId it continues that Claude session; replacePaneId retires the
+    // exited/dormant pane being resumed so it isn't listed twice.
     'POST /api/sessions': async (req, res) => {
-      const { cwd, cols, rows } = await readJson(req);
+      const { cwd, cols, rows, resumeId, replacePaneId } = await readJson(req);
       const problem = validateCwd(cwd);
       if (problem) return sendJson(res, 400, { error: problem });
+      if (resumeId !== undefined && !isSessionId(resumeId)) return sendJson(res, 400, { error: 'invalid session id' });
+
       const paneId = randomUUID();
-      const launch = launcher({ paneId, serverUrl: `http://${HOST}:${getPort()}`, token });
+      const { claudeSessionId, ...launch } = launcher({ paneId, serverUrl: `http://${HOST}:${getPort()}`, token, resumeId });
+      if (typeof replacePaneId === 'string') {
+        manager.remove(replacePaneId);
+        registry.remove(replacePaneId);
+      }
       const session = manager.create({ id: paneId, cwd, ...launch, cols: intOr(cols, 120), rows: intOr(rows, 32) });
+      registry.upsert({ paneId, cwd, claudeSessionId });
       sendJson(res, 201, session);
     },
+    // Closing a pane is deliberate: stop it and forget it (server shutdown keeps entries).
     'DELETE /api/sessions': (req, res, url) => {
-      const removed = manager.remove(url.searchParams.get('id'));
+      const id = url.searchParams.get('id');
+      const removed = manager.remove(id);
+      registry.remove(id);
       sendJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'no such session' });
+    },
+    'GET /api/dormant': (req, res) => sendJson(res, 200, dormant()),
+    'DELETE /api/dormant': (req, res, url) => {
+      const id = url.searchParams.get('id');
+      const ok = !manager.info(id) && registry.remove(id);
+      sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'no such entry' });
     },
     // Hook/statusline reports from panes. Token only: these come from report.js, never a browser.
     'POST /api/report': async (req, res) => {
@@ -138,7 +173,11 @@ export function startServer({
   ];
 
   server.on('request', createHandler({ getPort, token, mounts, routes }));
-  const { wss } = attachWebSocket(server, { manager, store, getPort });
+  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant });
+  const sendDormant = () => broadcast({ type: 'dormant', list: dormant() });
+  registry.on('change', sendDormant);
+  manager.on('created', sendDormant);
+  manager.on('removed', sendDormant);
 
   const close = () => {
     manager.removeAll();
@@ -150,7 +189,7 @@ export function startServer({
     server.once('error', reject);
     server.listen(port, HOST, () => {
       server.off('error', reject);
-      resolvePromise({ server, token, port: getPort(), manager, store, close });
+      resolvePromise({ server, token, port: getPort(), manager, store, registry, close });
     });
   });
 }

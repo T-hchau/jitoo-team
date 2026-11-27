@@ -8,6 +8,8 @@ const form = document.getElementById('new-session');
 const cwdInput = document.getElementById('cwd');
 const formError = document.getElementById('form-error');
 const accountEl = document.getElementById('account');
+const dormantEl = document.getElementById('dormant');
+const resumeInput = document.getElementById('resume-id');
 
 const panes = new Map();
 let socket;
@@ -27,6 +29,49 @@ function layout() {
   grid.classList.toggle('empty', panes.size === 0);
 }
 
+/** Start (or resume) a session. Returns an error message, or null on success. */
+async function startSession(body) {
+  const res = await fetch('/api/sessions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return json.error ?? `error ${res.status}`;
+  addPane(json).term.focus(); // 'created' may also arrive; addPane ignores duplicates
+  return null;
+}
+
+async function resumePane(pane) {
+  const error = await startSession({ cwd: pane.cwd, resumeId: pane.state.claudeSessionId, replacePaneId: pane.id });
+  if (error) alert(`Could not resume: ${error}`);
+}
+
+function renderDormant(list) {
+  dormantEl.replaceChildren(...list.map((entry) => {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.title = `${entry.cwd}\nsession ${entry.claudeSessionId}`;
+    const label = document.createElement('span');
+    label.textContent = entry.label || entry.cwd;
+    const resume = document.createElement('button');
+    resume.type = 'button';
+    resume.textContent = '↻ Resume';
+    resume.addEventListener('click', async () => {
+      const error = await startSession({ cwd: entry.cwd, resumeId: entry.claudeSessionId, replacePaneId: entry.paneId });
+      if (error) alert(`Could not resume: ${error}`);
+    });
+    const forget = document.createElement('button');
+    forget.type = 'button';
+    forget.textContent = '×';
+    forget.title = 'Forget this session (the conversation stays in Claude history)';
+    forget.addEventListener('click', () => fetch(`/api/dormant?id=${encodeURIComponent(entry.paneId)}`, { method: 'DELETE' }));
+    chip.append(label, resume, forget);
+    return chip;
+  }));
+  dormantEl.hidden = list.length === 0;
+}
+
 async function closePane(pane) {
   if (!pane.exited && !confirm('Stop this Claude session?')) return;
   const res = await fetch(`/api/sessions?id=${encodeURIComponent(pane.id)}`, { method: 'DELETE' });
@@ -35,7 +80,7 @@ async function closePane(pane) {
 
 function addPane(session) {
   if (panes.has(session.id)) return panes.get(session.id);
-  const pane = new Pane(session, conn, { onClose: closePane });
+  const pane = new Pane(session, conn, { onClose: closePane, onResume: resumePane });
   panes.set(session.id, pane);
   grid.append(pane.el);
   layout();
@@ -62,6 +107,7 @@ const onMessage = {
   removed: ({ id }) => removePane(id),
   status: ({ id, state }) => panes.get(id)?.update(state),
   account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
+  dormant: ({ list }) => renderDormant(list),
 };
 
 function connect() {
@@ -81,18 +127,14 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   formError.textContent = '';
   const cwd = cwdInput.value.trim();
-  const res = await fetch('/api/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ cwd }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    formError.textContent = body.error ?? `error ${res.status}`;
+  const resumeId = resumeInput.value.trim();
+  const error = await startSession(resumeId ? { cwd, resumeId } : { cwd });
+  if (error) {
+    formError.textContent = error;
     return;
   }
   localStorage.setItem('claude-team:last-cwd', cwd);
-  addPane(body).term.focus(); // 'created' may also arrive; addPane ignores duplicates
+  resumeInput.value = '';
 });
 
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';

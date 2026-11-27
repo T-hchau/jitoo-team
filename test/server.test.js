@@ -6,10 +6,10 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startServer } from '../server.js';
 import { resolveStatic } from '../src/http.js';
-import { catLauncher } from './helpers.js';
+import { catLauncher, tempRegistryFile } from './helpers.js';
 
 let app;
-before(async () => { app = await startServer({ port: 0, token: 'test-token', launcher: catLauncher }); });
+before(async () => { app = await startServer({ port: 0, token: 'test-token', launcher: catLauncher, registryFile: tempRegistryFile() }); });
 after(() => app.close());
 
 /** Raw request so we can set Host/Origin freely. */
@@ -126,7 +126,7 @@ test('startServer refuses to start when claude is not on PATH', async () => {
   const saved = process.env.PATH;
   process.env.PATH = '/nonexistent';
   try {
-    await assert.rejects(startServer({ port: 0 }), /not found on PATH/);
+    await assert.rejects(startServer({ port: 0, registryFile: tempRegistryFile() }), /not found on PATH/);
   } finally {
     process.env.PATH = saved;
   }
@@ -165,7 +165,7 @@ test('POST /api/report updates pane status; needs the token and a known pane', a
 
 test('Stop hook re-reads token totals from the transcript (inside projectsDir only)', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ct-proj-'));
-  const local = await startServer({ port: 0, token: 'tk', launcher: catLauncher, projectsDir: dir });
+  const local = await startServer({ port: 0, token: 'tk', launcher: catLauncher, projectsDir: dir, registryFile: tempRegistryFile() });
   try {
     await mkdir(join(dir, '-x'));
     const transcript = join(dir, '-x', 's.jsonl');
@@ -211,7 +211,9 @@ test('Stop hook re-reads token totals from the transcript (inside projectsDir on
 
 test('statusline reports refresh token totals once the throttle window has passed', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ct-proj-'));
-  const local = await startServer({ port: 0, token: 'tk', launcher: catLauncher, projectsDir: dir, statuslineRefreshMs: 0 });
+  const local = await startServer({
+    port: 0, token: 'tk', launcher: catLauncher, projectsDir: dir, statuslineRefreshMs: 0, registryFile: tempRegistryFile(),
+  });
   try {
     await mkdir(join(dir, '-x'));
     const transcript = join(dir, '-x', 's.jsonl');

@@ -7,10 +7,12 @@ export class Pane {
   /**
    * @param {{ id: string, cwd: string }} session
    * @param {{ send: (msg: object) => void }} conn
-   * @param {{ onClose: (pane: Pane) => void }} actions
+   * @param {{ onClose: (pane: Pane) => void, onResume: (pane: Pane) => void }} actions
    */
-  constructor(session, conn, { onClose }) {
+  constructor(session, conn, { onClose, onResume }) {
     this.id = session.id;
+    this.cwd = session.cwd;
+    this.state = {};
     this.conn = conn;
 
     this.el = document.createElement('section');
@@ -18,6 +20,7 @@ export class Pane {
     this.el.innerHTML = `
       <header class="pane-head">
         <span class="pane-title"></span>
+        <button class="pane-resume" type="button" hidden>↻ Resume</button>
         <button class="pane-close" type="button" title="Close session" aria-label="Close session">×</button>
       </header>
       <div class="pane-term"></div>
@@ -26,6 +29,8 @@ export class Pane {
     this.el.querySelector('.pane-title').title = session.cwd;
     this.stripEl = this.el.querySelector('.pane-strip');
     this.el.querySelector('.pane-close').addEventListener('click', () => onClose(this));
+    this.resumeBtn = this.el.querySelector('.pane-resume');
+    this.resumeBtn.addEventListener('click', () => onResume(this));
 
     this.term = new Terminal({
       cursorBlink: true,
@@ -66,12 +71,20 @@ export class Pane {
   markExited() {
     this.exited = true;
     this.el.classList.add('exited');
+    this.#syncResume();
   }
 
   /** New status/metrics from the server. */
   update(state) {
+    this.state = state;
     this.el.dataset.status = state.status ?? '';
     renderWidgets(this.stripEl, PANE_WIDGETS, state);
+    this.#syncResume();
+  }
+
+  /** Resume is offered once the process has exited and we know which conversation it was. */
+  #syncResume() {
+    this.resumeBtn.hidden = !(this.exited && this.state.claudeSessionId);
   }
 
   destroy() {

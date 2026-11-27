@@ -12,12 +12,14 @@
     <h1>Claude Team</h1>
     <form id="new-session" class="new-session">
       <input id="cwd" name="cwd" placeholder="/absolute/path/to/project" autocomplete="off" spellcheck="false" required>
+      <input id="resume-id" name="resumeId" class="resume-id" placeholder="session id to resume (optional)" autocomplete="off" spellcheck="false">
       <button type="submit">Start session</button>
       <span id="form-error" class="error" role="alert"></span>
     </form>
     <span id="account" class="account"></span>
     <span id="server-status" class="muted">connecting…</span>
   </header>
+  <nav id="dormant" class="dormant" aria-label="Resumable sessions"></nav>
   <main id="grid"></main>
   <script type="module" src="/app.js"></script>
 </body>

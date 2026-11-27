@@ -1,7 +1,7 @@
 // WebSocket bridge: one socket per browser tab, multiplexing all panes.
 // Server → client: {type:'sessions', list} | {type:'replay', id, data} | {type:'created', session}
 //                | {type:'output', id, data} | {type:'exit', id, exitCode} | {type:'removed', id}
-//                | {type:'status', id, state} | {type:'account', state}
+//                | {type:'status', id, state} | {type:'account', state} | {type:'dormant', list}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
@@ -15,9 +15,10 @@ export function upgradeAllowed(headers, port) {
 
 /**
  * @param {import('node:http').Server} server
- * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore, getPort: () => number }} deps
+ * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore,
+ *           getPort: () => number, dormant?: () => object[] }} deps
  */
-export function attachWebSocket(server, { manager, store, getPort }) {
+export function attachWebSocket(server, { manager, store, getPort, dormant = () => [] }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
@@ -43,6 +44,7 @@ export function attachWebSocket(server, { manager, store, getPort }) {
     const list = manager.list();
     ws.send(JSON.stringify({ type: 'sessions', list }));
     ws.send(JSON.stringify({ type: 'account', state: store.account }));
+    ws.send(JSON.stringify({ type: 'dormant', list: dormant() }));
     for (const s of list) {
       const data = manager.scrollback(s.id);
       if (data) ws.send(JSON.stringify({ type: 'replay', id: s.id, data }));
