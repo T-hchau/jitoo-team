@@ -72,6 +72,7 @@ function openSession(id) {
 function showOverview() {
   const was = openId;
   openId = null;
+  for (const p of panes.values()) p.setActive(false); // the overview sets no terminal sizes
   history.replaceState(null, '', location.pathname);
   focusEl.hidden = true;
   overviewEl.hidden = false;

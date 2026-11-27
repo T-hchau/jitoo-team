@@ -83,7 +83,12 @@ export class Pane {
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
     this.term.onData((data) => this.conn.send({ type: 'input', id: this.id, data }));
-    this.term.onResize(({ cols, rows }) => this.conn.send({ type: 'resize', id: this.id, cols, rows }));
+    // Only the page where this session is open sets its size. Hidden copies (other sessions here,
+    // or another page left on the overview) stay quiet, so they can't shrink or grow it under you.
+    this.active = false;
+    this.term.onResize(({ cols, rows }) => {
+      if (this.active) this.conn.send({ type: 'resize', id: this.id, cols, rows });
+    });
 
     if (session.exited) this.markExited();
   }
@@ -140,12 +145,18 @@ export class Pane {
 
   /** Only the active pane is visible in the 1:1 view; the rest stay mounted behind it. */
   setActive(active) {
+    this.active = active;
     this.el.classList.toggle('active', active);
   }
 
-  /** Fit to the now-visible view, have Claude repaint it, focus it and flash the border once. */
+  /**
+   * Fit to the now-visible view, tell the server this view's exact size (another page, or a
+   * restart, may have left the session at a different size, which pushes Claude's input box
+   * off screen), have Claude repaint at that size, then focus and flash the border once.
+   */
   reveal() {
     this.refit();
+    this.conn.send({ type: 'resize', id: this.id, cols: this.term.cols, rows: this.term.rows });
     this.conn.send({ type: 'redraw', id: this.id });
     this.term.focus();
     this.el.classList.remove('flash');
