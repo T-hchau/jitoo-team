@@ -13,6 +13,7 @@ import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
+import { DEFAULT_CONNECTIONS_FILE, readConnections, watchConnections } from './src/connections.js';
 import { PROJECTS_DIR, listSessions, transcriptUsage } from './src/transcripts.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
@@ -77,6 +78,8 @@ export function claudeLauncher(command) {
  * @param {number} [opts.autoStopMs]  if set, call onIdle once no page has been connected for this long
  * @param {() => void} [opts.onIdle]
  * @param {(o: {defaultDir: string}) => Promise<{path?: string, cancelled?: boolean}>} [opts.pickFolder]
+ * @param {string} [opts.connectionsFile]  project connections shown on the map (tests override)
+ * @param {number} [opts.connectionsPollMs]
  */
 export function startServer({
   port = DEFAULT_PORT,
@@ -89,6 +92,8 @@ export function startServer({
   autoStopMs,
   onIdle = () => {},
   pickFolder = chooseFolder,
+  connectionsFile = DEFAULT_CONNECTIONS_FILE,
+  connectionsPollMs = 500,
 } = {}) {
   if (!launcher) {
     const claude = findOnPath('claude');
@@ -207,7 +212,13 @@ export function startServer({
   ];
 
   server.on('request', createHandler({ getPort, token, mounts, routes }));
-  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant });
+  let connections = readConnections(connectionsFile);
+  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, connections: () => connections });
+  const stopWatching = watchConnections(connectionsFile, (list) => {
+    connections = list;
+    broadcast({ type: 'connections', list });
+  }, { intervalMs: connectionsPollMs });
+  server.on('close', stopWatching);
   const sendDormant = () => broadcast({ type: 'dormant', list: dormant() });
   registry.on('change', sendDormant);
   manager.on('created', sendDormant);

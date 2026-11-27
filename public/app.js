@@ -4,6 +4,7 @@ import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
 import { renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
 import { setupZoom, termFontSize } from './zoom.js';
+import { renderMap } from './map.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -12,6 +13,7 @@ const summaryEl = document.getElementById('summary');
 const switcherEl = document.getElementById('switcher');
 const termsEl = document.getElementById('terms');
 const backBtn = document.getElementById('back');
+const mapEl = document.getElementById('map');
 const statusEl = document.getElementById('server-status');
 const form = document.getElementById('new-session');
 const cwdInput = document.getElementById('cwd');
@@ -28,6 +30,7 @@ const attentionBtn = document.getElementById('attention');
 const panes = new Map();
 let socket;
 let termFont = termFontSize(1);
+let connections = [];
 
 const conn = {
   send(msg) {
@@ -46,6 +49,8 @@ function render() {
   renderSummary(summaryEl, list);
   renderCards(cardsEl, list, openSession);
   renderSwitcher(switcherEl, list, openId, openSession);
+  renderMap(mapEl, connections, list, openSession);
+  mapEl.hidden = list.length === 0 && connections.length === 0;
   overviewEl.classList.toggle('empty', list.length === 0);
   syncAttention();
 }
@@ -230,6 +235,10 @@ const onMessage = {
   },
   account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
   dormant: ({ list }) => renderDormant(list),
+  connections: ({ list }) => {
+    connections = list;
+    render();
+  },
 };
 
 function connect() {

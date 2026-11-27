@@ -228,6 +228,25 @@ button, input { font: inherit; color: inherit; }
 .spark polyline { fill: none; stroke: var(--working); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 .card-model { margin-left: auto; color: var(--faint); white-space: nowrap; }
 
+/* ── Project map ───────────────────────────────────────── */
+.map-section { padding: 14px 16px; background: color-mix(in srgb, var(--panel) 45%, transparent); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
+.map-title { margin: 0 0 6px; font-size: 1em; font-weight: 600; }
+.map { display: block; width: 100%; max-height: 340px; }
+.map-edge line { stroke: var(--line); stroke-width: 1.5; }
+.map-edge text { fill: var(--muted); font-size: 11px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.map-node circle { fill: var(--lane); stroke: var(--bg); stroke-width: 3; }
+.map-node.no-session circle { fill: var(--bg); stroke: var(--line); stroke-width: 2; }
+.map-node text { fill: var(--text); font-size: 12px; font-weight: 600; text-anchor: middle; }
+.map-node.no-session text { fill: var(--muted); font-weight: 500; }
+.map-node[role='button'] { cursor: pointer; }
+.map-node[role='button']:hover circle, .map-node:focus-visible circle { stroke: var(--text); }
+.map-node:focus { outline: none; }
+.map-node.lane-needs circle { animation: node-pulse 1.6s ease-out infinite; }
+@keyframes node-pulse { 0% { stroke: var(--attn); stroke-width: 2; } 100% { stroke: transparent; stroke-width: 14; } }
+.map-hint { color: var(--muted); }
+.map-hint p { margin: 0 0 8px; }
+.map-hint pre { margin: 0; padding: 10px 12px; background: var(--term); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); font: 0.9em/1.5 ui-monospace, Menlo, monospace; color: var(--text); overflow-x: auto; }
+
 /* ── 1:1 view ──────────────────────────────────────────── */
 .focus { display: flex; flex-direction: column; }
 .focus-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
