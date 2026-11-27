@@ -78,7 +78,9 @@ export function createHandler({ getPort, token, mounts, routes = {} }) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method not allowed' });
       return await serveStatic(req, res, resolveStatic(url.pathname, mounts));
     } catch (err) {
-      if (!res.headersSent) sendJson(res, err.status ?? 500, { error: err.status ? err.message : 'internal error' });
+      // Unexpected failures go to the server log (data/server.log) and, briefly, to the page.
+      if (!err.status) console.error(`${req.method} ${url.pathname} failed:`, err);
+      if (!res.headersSent) sendJson(res, err.status ?? 500, { error: err.status ? err.message : `internal error: ${err.message}` });
       else res.destroy();
     }
   };

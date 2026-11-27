@@ -80,15 +80,25 @@ function showOverview() {
 
 /** Start (or resume) a session. Returns an error message, or null on success. */
 async function startSession(body) {
-  const res = await fetch('/api/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch('/api/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return 'could not reach the server';
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) return json.error ?? `error ${res.status}`;
-  addPane(json); // 'created' may also arrive; addPane ignores duplicates
-  openSession(json.id);
+  try {
+    addPane(json); // 'created' may also arrive; addPane ignores duplicates
+    openSession(json.id);
+  } catch (err) {
+    console.error(err);
+    return `session started but could not be shown: ${err.message}`;
+  }
   return null;
 }
 
