@@ -55,8 +55,12 @@ ObjC.registerSubclass({
 });
 
 function answerPicker(path, error) {
+  // The completion handler must be a real function: WebKit calls it when the script finishes, and
+  // a null handler makes the JXA bridge raise an exception there, which aborts the whole app.
   webView.evaluateJavaScriptCompletionHandler(
-    `window.claudeTeamFolderPicked?.(${JSON.stringify(path)}, ${JSON.stringify(error)})`, null);
+    `window.claudeTeamFolderPicked?.(${JSON.stringify(path)}, ${JSON.stringify(error)})`,
+    () => {},
+  );
 }
 
 function showFolderPanel(defaultDir) {
