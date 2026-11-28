@@ -88,6 +88,22 @@ export function filterByLane(sessions, filter) {
   return chosen ? { filter, items: chosen.items } : { filter: null, items: groups.flatMap((g) => g.items) };
 }
 
+/**
+ * A saved session from an earlier run (registry entry { paneId, cwd, claudeSessionId, label,
+ * updatedAt }) as an overview session: off duty, paused (no terminal to open) and resumable.
+ */
+export function pausedSession(entry) {
+  return {
+    id: entry.paneId,
+    name: entry.label || entry.cwd.split('/').filter(Boolean).pop() || '/',
+    cwd: entry.cwd,
+    state: { claudeSessionId: entry.claudeSessionId, statusSince: Date.parse(entry.updatedAt) || undefined },
+    exited: true,
+    paused: true,
+    resumable: true,
+  };
+}
+
 /** Latest total tokens of a session (the last sparkline point), or 0. */
 export const tokensOf = (state) => state?.tokenHistory?.at(-1) ?? 0;
 
@@ -147,34 +163,56 @@ function spark(values) {
   return wrap;
 }
 
-/** The bot's chart (feature or project) as a small button; it opens the full view, not the session. */
-function miniFlow(session, onFlow) {
-  const { kind, link } = session.chart;
-  const button = el('button', `card-flow ${kind}`);
+/**
+ * A button inside a card. The card is itself a button, so clicks and keys stay here instead of
+ * opening the session. `focus` names it so focus can come back to it after a re-render.
+ */
+function innerButton(className, focus, title, onClick) {
+  const button = el('button', className);
   button.type = 'button';
-  button.title = kind === 'project' ? 'Show the project graph' : 'Show the full feature flow';
-  const chart = el('span', 'card-flow-chart');
-  chart.innerHTML = flowSvg(link, { mini: true }); // all chart text is escaped by flowSvg
-  const caption = el('span', 'card-flow-caption');
-  const { title, line } = chartCaption(kind, link);
-  caption.append(el('strong', '', title), el('span', '', line));
-  button.append(chart, caption);
-  // Inside a card that is itself a button: keep clicks and keys from opening the session.
+  button.title = title;
+  button.dataset.focus = focus;
   button.addEventListener('click', (e) => {
     e.stopPropagation();
-    onFlow(session.id);
+    onClick();
   });
   button.addEventListener('keydown', (e) => e.stopPropagation());
   return button;
 }
 
-function card(session, onOpen, onFlow) {
-  const { state } = session;
-  const lane = laneOf(state, session.exited);
-  const node = el('article', `card lane-${lane.id}`);
+/** The bot's chart (feature or project) as a small button; it opens the full view, not the session. */
+function miniFlow(session, onFlow) {
+  const { kind, link } = session.chart;
+  const title = kind === 'project' ? 'Show the project graph' : 'Show the full feature flow';
+  const button = innerButton(`card-flow ${kind}`, 'chart', title, () => onFlow(session.id));
+  const chart = el('span', 'card-flow-chart');
+  chart.innerHTML = flowSvg(link, { mini: true }); // all chart text is escaped by flowSvg
+  const caption = el('span', 'card-flow-caption');
+  const cap = chartCaption(kind, link);
+  caption.append(el('strong', '', cap.title), el('span', '', cap.line));
+  button.append(chart, caption);
+  return button;
+}
+
+/** A paused card has no live state to describe, so it says what you can do with it. */
+const PAUSED_SUMMARY = { verb: 'Paused.', text: 'Resume it to pick up the conversation.' };
+
+/**
+ * Buttons a card offers, by case. Add a case by adding an entry: `when(session)` decides if the
+ * card shows it, `run(actions, session)` does it.
+ */
+const CARD_ACTIONS = [
+  { id: 'resume', label: '↻ Resume', title: 'Start this conversation again', when: (s) => s.resumable, run: (a, s) => a.resume?.(s) },
+  { id: 'forget', label: 'Forget', title: 'Remove this card (the conversation stays in Claude history)', when: (s) => s.paused, run: (a, s) => a.forget?.(s) },
+];
+
+/** The CARD_ACTIONS a session's card offers, in order. */
+export const actionsFor = (session) => CARD_ACTIONS.filter((a) => a.when(session ?? {}));
+
+/** Make a card open its session on click, Enter or Space. */
+function opensOnClick(node, session, onOpen) {
   node.tabIndex = 0;
   node.setAttribute('role', 'button');
-  node.dataset.id = session.id;
   node.setAttribute('aria-label', `Open ${session.name}`);
   node.addEventListener('click', () => onOpen(session.id));
   node.addEventListener('keydown', (e) => {
@@ -183,19 +221,31 @@ function card(session, onOpen, onFlow) {
       onOpen(session.id);
     }
   });
+}
+
+/**
+ * One session's card. It adapts to the case: a paused session (`session.paused`: saved, no
+ * terminal) doesn't open on click, and says so; CARD_ACTIONS adds Resume and Forget where they fit.
+ */
+function card(session, actions) {
+  const { state } = session;
+  const lane = laneOf(state, session.exited);
+  const node = el('article', `card lane-${lane.id}${session.paused ? ' paused' : ''}`);
+  node.dataset.id = session.id;
+  if (!session.paused && actions.open) opensOnClick(node, session, actions.open);
 
   const head = el('header', 'card-head');
   const bot = el('div', 'card-bot');
   bot.innerHTML = botMarkup(lane.id, hueFor(session.cwd)); // constant shapes only, no user text
   const title = el('div', 'card-title');
   const pill = el('span', 'pill');
-  pill.append(el('span', '', lane.pill), since(state));
+  pill.append(el('span', '', session.paused ? 'Paused' : lane.pill), since(state));
   title.append(el('h3', '', session.name), el('span', 'card-path', session.cwd.replace(/^\/Users\/[^/]+/, '~')), pill);
   head.append(bot, title);
   node.append(head);
-  if (session.chart && onFlow) node.append(miniFlow(session, onFlow));
+  if (session.chart && actions.flow) node.append(miniFlow(session, actions.flow));
 
-  const summary = summaryOf(state, lane);
+  const summary = session.paused ? PAUSED_SUMMARY : summaryOf(state, lane);
   const body = el('p', 'card-summary');
   if (summary) body.append(el('span', 'card-verb', summary.verb), document.createTextNode(` ${summary.text}`));
   else body.append(el('span', 'card-verb', 'Starting up…'));
@@ -221,6 +271,17 @@ function card(session, onOpen, onFlow) {
   if (state.tokenHistory?.length) foot.append(spark(state.tokenHistory));
   if (state.model) foot.append(el('span', 'card-model', state.model));
   if (foot.childElementCount) node.append(foot);
+
+  const offered = actionsFor(session);
+  if (offered.length) {
+    const row = el('div', 'card-actions');
+    row.append(...offered.map((a) => {
+      const button = innerButton(`card-action card-${a.id}`, a.id, a.title, () => a.run(actions, session));
+      button.textContent = a.label;
+      return button;
+    }));
+    node.append(row);
+  }
   return node;
 }
 
@@ -232,16 +293,17 @@ function focusOf(root, key) {
 
 /**
  * One grid of cards, in the order given (see filterByLane). Keeps keyboard focus on the same card
- * across re-renders. A session with a chart (`session.chart`: feature or project) shows it;
- * clicking it calls onFlow(id).
+ * (or the same button in it) across re-renders.
+ * `actions`: { open(id), flow(id) for the chart's full view, resume(session), forget(session) };
+ * a card only offers what is given and fits its case.
  */
-export function renderCards(container, sessions, onOpen, onFlow) {
+export function renderCards(container, sessions, actions) {
   const { id: focusedId, active } = focusOf(container, 'id');
-  const onChart = !!active?.classList.contains('card-flow');
-  container.replaceChildren(...sessions.map((s) => card(s, onOpen, onFlow)));
+  const inner = active?.dataset.focus;
+  container.replaceChildren(...sessions.map((s) => card(s, actions)));
   if (focusedId) {
     const cardEl = container.querySelector(`[data-id="${CSS.escape(focusedId)}"]`);
-    (onChart ? cardEl?.querySelector('.card-flow') ?? cardEl : cardEl)?.focus();
+    (inner ? cardEl?.querySelector(`[data-focus="${CSS.escape(inner)}"]`) ?? cardEl : cardEl)?.focus();
   }
   tickDurations(container);
 }

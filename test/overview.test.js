@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LANES, filterByLane, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
+import { LANES, actionsFor, filterByLane, pausedSession, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
 
 const lane = (id) => LANES.find((l) => l.id === id);
 
@@ -131,4 +131,43 @@ test('filterByLane: a filter clears itself when its lane empties or is unknown',
   assert.deepEqual(ids(cleared.items), SORTED.filter((id) => id !== 'd1'));
   assert.equal(filterByLane(crew, 'nope').filter, null);
   assert.deepEqual(filterByLane([], 'working'), { filter: null, items: [] });
+});
+
+const entry = { paneId: 'p9', cwd: '/Users/me/code/shop', claudeSessionId: 'abc', label: 'shop', updatedAt: '2026-11-27T10:00:00.000Z' };
+
+test('pausedSession: a saved session becomes an off-duty, resumable card', () => {
+  const s = pausedSession(entry);
+  assert.deepEqual(s, {
+    id: 'p9', name: 'shop', cwd: '/Users/me/code/shop',
+    state: { claudeSessionId: 'abc', statusSince: Date.parse(entry.updatedAt) },
+    exited: true, paused: true, resumable: true,
+  });
+  assert.equal(laneOf(s.state, s.exited).id, 'stopped');
+  assert.equal(pausedSession({ ...entry, label: '' }).name, 'shop', 'falls back to the folder name');
+  assert.equal(pausedSession({ ...entry, label: undefined, cwd: '/' }).name, '/');
+  assert.equal(pausedSession({ ...entry, updatedAt: 'garbage' }).state.statusSince, undefined, 'bad date: no duration shown');
+});
+
+test('paused bots count as Off duty and the Off duty filter shows them with ended ones', () => {
+  const list = [...crew, pausedSession(entry)];
+  assert.deepEqual(ids(filterByLane(list, 'stopped').items), ['off', 'p9']);
+  assert.deepEqual(ids(filterByLane(list, null).items).at(-1), 'p9', 'last in the grid');
+});
+
+test('actionsFor: each card offers only what fits its case', () => {
+  const offered = (s) => actionsFor(s).map((a) => a.id);
+  assert.deepEqual(offered(pausedSession(entry)), ['resume', 'forget'], 'paused: resume or forget');
+  assert.deepEqual(offered({ exited: true, resumable: true }), ['resume'], 'ended with a known conversation');
+  assert.deepEqual(offered({ exited: true, resumable: false }), [], 'ended, conversation unknown');
+  assert.deepEqual(offered({ state: { status: 'working' } }), [], 'running bots get no buttons');
+  assert.deepEqual(offered(undefined), []);
+});
+
+test('card actions call the matching handler with the session, and tolerate a missing one', () => {
+  const s = pausedSession(entry);
+  const calls = [];
+  const handlers = { resume: (x) => calls.push(['resume', x.id]), forget: (x) => calls.push(['forget', x.id]) };
+  for (const a of actionsFor(s)) a.run(handlers, s);
+  assert.deepEqual(calls, [['resume', 'p9'], ['forget', 'p9']]);
+  for (const a of actionsFor(s)) assert.doesNotThrow(() => a.run({}, s));
 });

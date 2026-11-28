@@ -2,7 +2,7 @@
 // and the 1:1 view that shows one session's terminal full screen.
 import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
-import { filterByLane, renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
+import { filterByLane, pausedSession, renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
 import { setupZoom, termFontSize } from './zoom.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
@@ -20,7 +20,6 @@ const form = document.getElementById('new-session');
 const cwdInput = document.getElementById('cwd');
 const formError = document.getElementById('form-error');
 const accountEl = document.getElementById('account');
-const dormantEl = document.getElementById('dormant');
 const resumeInput = document.getElementById('resume-id');
 const historyEl = document.getElementById('history');
 const historyToggle = document.getElementById('history-toggle');
@@ -60,9 +59,27 @@ function chartsOf(p) {
   return { charts, chart: chartFor(p.exited ? 'stopped' : p.state?.status, charts.feature, charts.project) };
 }
 
-const sessions = () => [...panes.values()].map((p) => ({
-  id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited, ...chartsOf(p),
-}));
+/** Saved sessions with no terminal (from an earlier run), as the server last sent them. */
+let pausedList = [];
+
+/** Every bot for the overview: running and ended panes, then paused ones. */
+const sessions = () => [
+  ...[...panes.values()].map((p) => ({
+    id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited,
+    resumable: !!p.exited && !!p.state?.claudeSessionId, ...chartsOf(p),
+  })),
+  ...pausedList.map(pausedSession).map((s) => ({ ...s, ...chartsOf(s) })),
+];
+/** Sessions with a terminal, for the 1:1 switcher. */
+const openable = (list) => list.filter((s) => !s.paused);
+
+/** What a card's buttons do. */
+const cardActions = {
+  open: (id) => openSession(id),
+  flow: (id) => openFlow(id),
+  resume: (s) => resumePane(s),
+  forget: (s) => fetch(`/api/dormant?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' }),
+};
 
 /** Lane id the grid is filtered to (a summary tile is pressed), or null to show every bot. */
 let laneFilter = null;
@@ -77,9 +94,9 @@ function render() {
   const view = filterByLane(list, laneFilter);
   laneFilter = view.filter; // clears itself once that lane empties
   renderSummary(summaryEl, list, laneFilter, setLaneFilter);
-  renderCards(cardsEl, view.items, openSession, openFlow);
+  renderCards(cardsEl, view.items, cardActions);
   renderFlowView(list);
-  renderSwitcher(switcherEl, list, openId, openSession);
+  renderSwitcher(switcherEl, openable(list), openId, openSession);
   cardsEl.hidden = list.length === 0; // the napping bot says it better than an empty grid
   overviewEl.classList.toggle('empty', list.length === 0);
   syncAttention();
@@ -94,7 +111,7 @@ function openSession(id) {
   for (const p of panes.values()) p.setActive(p === pane);
   overviewEl.hidden = true;
   focusEl.hidden = false;
-  renderSwitcher(switcherEl, sessions(), openId, openSession);
+  renderSwitcher(switcherEl, openable(sessions()), openId, openSession);
   pane.reveal();
 }
 
@@ -189,34 +206,10 @@ async function startSession(body) {
   return null;
 }
 
+/** Resume an ended pane or a paused session (anything with id, cwd and state.claudeSessionId). */
 async function resumePane(pane) {
   const error = await startSession({ cwd: pane.cwd, resumeId: pane.state.claudeSessionId, replacePaneId: pane.id });
   if (error) formError.textContent = `Could not resume: ${error}`;
-}
-
-function renderDormant(list) {
-  dormantEl.replaceChildren(...list.map((entry) => {
-    const chip = document.createElement('span');
-    chip.className = 'chip';
-    chip.title = `${entry.cwd}\nsession ${entry.claudeSessionId}`;
-    const label = document.createElement('span');
-    label.textContent = entry.label || entry.cwd;
-    const resume = document.createElement('button');
-    resume.type = 'button';
-    resume.textContent = '↻ Resume';
-    resume.addEventListener('click', async () => {
-      const error = await startSession({ cwd: entry.cwd, resumeId: entry.claudeSessionId, replacePaneId: entry.paneId });
-      if (error) formError.textContent = `Could not resume: ${error}`;
-    });
-    const forget = document.createElement('button');
-    forget.type = 'button';
-    forget.textContent = '×';
-    forget.title = 'Forget this session (the conversation stays in Claude history)';
-    forget.addEventListener('click', () => fetch(`/api/dormant?id=${encodeURIComponent(entry.paneId)}`, { method: 'DELETE' }));
-    chip.append(label, resume, forget);
-    return chip;
-  }));
-  dormantEl.hidden = list.length === 0;
 }
 
 /** "today 14:05", "yesterday 09:12", or "Nov 20 16:40". */
@@ -332,7 +325,10 @@ const onMessage = {
     render();
   },
   account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
-  dormant: ({ list }) => renderDormant(list),
+  dormant: ({ list }) => {
+    pausedList = Array.isArray(list) ? list : [];
+    render();
+  },
   flows: ({ cwd, list, project }) => {
     flowsByCwd.set(cwd, { list, project });
     render();
