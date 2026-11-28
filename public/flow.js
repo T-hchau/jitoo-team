@@ -16,7 +16,14 @@ export function linkFlow(touchedFiles = [], flows = []) {
     const file = touchedFiles[i];
     flow = flows.find((f) => f.path === file || ownerOf(f, file)) ?? null;
   }
-  if (!flow) return null;
+  return flow && linkSteps(flow, touchedFiles);
+}
+
+/**
+ * Light a chart from touched files: the newest file's owner is active, every owner is visited.
+ * `fallbackId` (a node of the chart) is active when no file matches, and is always visited.
+ */
+function linkSteps(flow, touchedFiles, fallbackId = null) {
   let activeId = null;
   const visited = new Set();
   for (let i = touchedFiles.length - 1; i >= 0; i--) {
@@ -25,7 +32,36 @@ export function linkFlow(touchedFiles = [], flows = []) {
     activeId ??= node.id;
     visited.add(node.id);
   }
+  if (fallbackId) {
+    activeId ??= fallbackId;
+    visited.add(fallbackId);
+  }
   return { flow, activeId, visited: flow.nodes.map((n) => n.id).filter((id) => visited.has(id)) };
+}
+
+/**
+ * Light the project graph for a session: the part it touched last, else the part its feature
+ * chart (`featureLink`, from linkFlow) belongs to. A `part` that isn't in the graph is ignored.
+ * @returns {{ flow: object, activeId: string|null, visited: string[] } | null} null without a graph
+ */
+export function linkProject(touchedFiles = [], project = null, featureLink = null) {
+  if (!project) return null;
+  const part = featureLink?.flow.part;
+  return linkSteps(project, touchedFiles, project.nodes.some((n) => n.id === part) ? part : null);
+}
+
+/** Statuses during which a bot is busy on its feature, so its card shows the feature chart. */
+const WORKING = new Set(['working', 'starting', 'needs-input']);
+
+/**
+ * Which chart a card shows: the feature chart while the bot works, otherwise the project graph,
+ * otherwise whatever feature chart there is.
+ * @returns {{ kind: 'feature'|'project', link: object } | null}
+ */
+export function chartFor(state, featureLink, projectLink) {
+  if (featureLink && WORKING.has(state)) return { kind: 'feature', link: featureLink };
+  if (projectLink) return { kind: 'project', link: projectLink };
+  return featureLink ? { kind: 'feature', link: featureLink } : null;
 }
 
 /**

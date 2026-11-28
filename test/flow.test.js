@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { flowSource, TOUCHED_MAX, touchedFile } from '../src/status/sources/flow.js';
-import { activeLabel, escapeXml, flowSvg, layoutFlow, linkFlow, wrapLabel } from '../public/flow.js';
+import { activeLabel, chartFor, escapeXml, flowSvg, layoutFlow, linkFlow, linkProject, wrapLabel } from '../public/flow.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
 const pre = (tool_name, tool_input, cwd = '/proj') => hook('PreToolUse', { tool_name, tool_input, cwd });
@@ -97,6 +97,57 @@ test('linkFlow: a file in two charts picks the first chart, and its first node',
   assert.equal(link.flow, feat);
   assert.equal(link.activeId, 'api', 'first node that lists the file');
   assert.deepEqual(link.visited, ['api'], 'only the first owner counts as visited');
+});
+
+const project = {
+  path: '/proj/.claude-team/project.json',
+  nodes: [node('front', '/proj/app.js'), node('server', '/proj/http.js', '/proj/store.js'), node('docs')],
+  edges: [['front', 'server']],
+};
+const featLink = (part) => ({ flow: { ...feat, part }, activeId: null, visited: [] });
+
+test('linkProject: no graph gives null; a graph always gives a link', () => {
+  assert.equal(linkProject(['/proj/app.js'], null, featLink('front')), null);
+  assert.deepEqual(linkProject([], project, null), { flow: project, activeId: null, visited: [] });
+  assert.deepEqual(linkProject(), null);
+});
+
+test('linkProject: the newest touched file picks the active part, every owner is visited', () => {
+  assert.deepEqual(linkProject(['/proj/app.js', '/proj/README.md', '/proj/store.js'], project, null), {
+    flow: project, activeId: 'server', visited: ['front', 'server'],
+  });
+});
+
+test('linkProject: the touched file wins over the feature part, which is still visited', () => {
+  const link = linkProject(['/proj/app.js'], project, featLink('docs'));
+  assert.equal(link.activeId, 'front');
+  assert.deepEqual(link.visited, ['front', 'docs']);
+});
+
+test('linkProject: with no file in the graph, the feature part is active', () => {
+  assert.deepEqual(linkProject(['/proj/README.md'], project, featLink('docs')), { flow: project, activeId: 'docs', visited: ['docs'] });
+});
+
+test('linkProject: a part that is not in the graph, or no part, is ignored', () => {
+  for (const part of ['ghost', undefined]) {
+    assert.deepEqual(linkProject(['/proj/README.md'], project, featLink(part)), { flow: project, activeId: null, visited: [] }, String(part));
+  }
+});
+
+test('chartFor: a working bot shows its feature chart, otherwise the project graph', () => {
+  const f = featLink('front');
+  const p = linkProject([], project, f);
+  for (const state of ['working', 'starting', 'needs-input']) assert.deepEqual(chartFor(state, f, p), { kind: 'feature', link: f }, state);
+  for (const state of ['idle', 'done', 'stopped', undefined]) assert.deepEqual(chartFor(state, f, p), { kind: 'project', link: p }, String(state));
+});
+
+test('chartFor: falls back to whichever chart exists, or null', () => {
+  const f = featLink('front');
+  const p = linkProject([], project, f);
+  assert.deepEqual(chartFor('working', null, p), { kind: 'project', link: p }, 'working with no feature chart');
+  assert.deepEqual(chartFor('idle', f, null), { kind: 'feature', link: f }, 'idle with no project graph');
+  assert.equal(chartFor('working', null, null), null);
+  assert.equal(chartFor('idle', null, null), null);
 });
 
 const ids = (...list) => list.map((id) => ({ id, label: id, files: [] }));
