@@ -2,7 +2,7 @@
 // Server → client: {type:'sessions', list} | {type:'replay', id, data} | {type:'created', session}
 //                | {type:'output', id, data} | {type:'exit', id, exitCode} | {type:'removed', id}
 //                | {type:'status', id, state} | {type:'account', state} | {type:'dormant', list}
-//                | {type:'connections', list} | {type:'flows', cwd, list, project}
+//                | {type:'flows', cwd, list, project}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows} | {type:'redraw', id}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
@@ -17,10 +17,10 @@ export function upgradeAllowed(headers, port) {
 /**
  * @param {import('node:http').Server} server
  * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore,
- *           getPort: () => number, dormant?: () => object[], connections?: () => object[],
+ *           getPort: () => number, dormant?: () => object[],
  *           flows?: () => {cwd: string, list: object[], project: object|null}[] }} deps
  */
-export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], connections = () => [], flows = () => [] }) {
+export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], flows = () => [] }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
@@ -49,7 +49,6 @@ export function attachWebSocket(server, { manager, store, getPort, dormant = () 
     ws.send(JSON.stringify({ type: 'sessions', list }));
     ws.send(JSON.stringify({ type: 'account', state: store.account }));
     ws.send(JSON.stringify({ type: 'dormant', list: dormant() }));
-    ws.send(JSON.stringify({ type: 'connections', list: connections() }));
     for (const charts of flows()) ws.send(JSON.stringify({ type: 'flows', ...charts }));
     for (const s of list) {
       const data = manager.scrollback(s.id);

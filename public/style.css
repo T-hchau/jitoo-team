@@ -281,25 +281,6 @@ button, input { font: inherit; color: inherit; }
 @keyframes nudge { 0%, 85%, 100% { transform: rotate(0); } 88% { transform: rotate(-4deg); } 92% { transform: rotate(4deg); } 96% { transform: rotate(-2deg); } }
 @keyframes flash { 50% { box-shadow: 0 0 0 4px var(--attn); } }
 
-/* ── Project map: the crew network ─────────────────────── */
-.map-section { padding: 14px 16px; background: color-mix(in srgb, var(--floor) 80%, transparent); border: 2px solid var(--line-soft); border-radius: var(--radius-xl); }
-.map-title { margin: 2px 4px 6px; font-size: 1.05em; font-weight: 800; }
-.map { display: block; width: 100%; max-height: 340px; }
-.map-edge line { stroke: var(--line); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
-.map-edge text { fill: var(--muted); font: 700 calc(11px * var(--zoom, 1)) var(--round); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 5px; }
-.map-node circle { fill: var(--lane); stroke: var(--bg); stroke-width: 4; }
-.map-node.no-session circle { fill: var(--term); stroke: var(--line); stroke-width: 3; stroke-dasharray: 3 3; }
-.map-node text { fill: var(--text); font: 800 calc(12px * var(--zoom, 1)) var(--round); text-anchor: middle; }
-.map-node.no-session text { fill: var(--muted); font-weight: 600; }
-.map-node[role='button'] { cursor: pointer; }
-.map-node:focus-visible .map-bot { filter: drop-shadow(0 0 6px var(--text)); }
-.map-node:focus { outline: none; }
-.map-node[role='button']:hover .map-bot { filter: drop-shadow(0 0 6px var(--lane)); }
-@keyframes node-pulse { 0% { stroke: var(--attn); stroke-width: 3; } 100% { stroke: transparent; stroke-width: 18; } }
-.map-hint { color: var(--muted); }
-.map-hint p { margin: 0 0 8px; }
-.map-hint pre { margin: 0; padding: 12px 14px; background: var(--term); border-radius: var(--radius-sm); font: 0.9em/1.5 var(--mono); color: var(--text); overflow-x: auto; }
-
 /* ── Feature flowcharts: what each bot is building, and where it is ── */
 .flow-svg { display: block; overflow: visible; }
 .flow-edge { fill: none; stroke: var(--line); stroke-width: 2; }

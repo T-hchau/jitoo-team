@@ -4,7 +4,6 @@ import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
 import { renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
 import { setupZoom, termFontSize } from './zoom.js';
-import { renderMap } from './map.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
 import { chartCaption, chartFor, chartTabs, flowSvg, linkFlow, linkProject } from './flow.js';
@@ -16,7 +15,6 @@ const summaryEl = document.getElementById('summary');
 const switcherEl = document.getElementById('switcher');
 const termsEl = document.getElementById('terms');
 const backBtn = document.getElementById('back');
-const mapEl = document.getElementById('map');
 const statusEl = document.getElementById('server-status');
 const form = document.getElementById('new-session');
 const cwdInput = document.getElementById('cwd');
@@ -38,7 +36,6 @@ const flowViewTabs = document.getElementById('flow-view-tabs');
 const panes = new Map();
 let socket;
 let termFont = termFontSize(1);
-let connections = [];
 /** Charts per session folder, as sent by the server: { list: feature charts, project: graph|null }. */
 const flowsByCwd = new Map();
 /** Id of the session whose chart is open full size, or null, and the tab shown ('feature'|'project'). */
@@ -74,8 +71,6 @@ function render() {
   renderCards(cardsEl, list, openSession, openFlow);
   renderFlowView(list);
   renderSwitcher(switcherEl, list, openId, openSession);
-  renderMap(mapEl, connections, list, openSession);
-  mapEl.hidden = list.length === 0 && connections.length === 0;
   cardsEl.hidden = list.length === 0; // the napping bot says it better than four empty columns
   overviewEl.classList.toggle('empty', list.length === 0);
   syncAttention();
@@ -329,10 +324,6 @@ const onMessage = {
   },
   account: ({ state }) => renderWidgets(accountEl, ACCOUNT_WIDGETS, state),
   dormant: ({ list }) => renderDormant(list),
-  connections: ({ list }) => {
-    connections = list;
-    render();
-  },
   flows: ({ cwd, list, project }) => {
     flowsByCwd.set(cwd, { list, project });
     render();

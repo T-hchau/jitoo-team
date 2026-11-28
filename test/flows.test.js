@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { FlowWatcher, MAX_NODES, parseFlow, readCharts } from '../src/flows.js';
 import { flowsDir, projectFile } from '../src/flow-instruction.js';
-import { dirSignature, poll } from '../src/poll.js';
+import { dirSignature, fileSignature, poll } from '../src/poll.js';
 import { startServer } from '../server.js';
 import { catLauncher, tempRegistryFile } from './helpers.js';
 
@@ -132,6 +132,23 @@ test('FlowWatcher follows project.json being created, edited and deleted', async
   } finally {
     watcher.stopAll();
   }
+});
+
+test('fileSignature changes on create, edit, atomic replace and delete', () => {
+  const dir = tempProject();
+  const file = join(dir, 'f.json');
+  assert.equal(fileSignature(file), 'missing');
+  writeFileSync(file, '1');
+  const created = fileSignature(file);
+  assert.notEqual(created, 'missing');
+  writeFileSync(file, '12');
+  const edited = fileSignature(file);
+  assert.notEqual(edited, created);
+  writeFileSync(join(dir, 'tmp'), '34');
+  renameSync(join(dir, 'tmp'), file); // same size: the new inode still shows the change
+  assert.notEqual(fileSignature(file), edited);
+  rmSync(file);
+  assert.equal(fileSignature(file), 'missing');
 });
 
 test('dirSignature changes on add, edit and delete, ignoring filtered names', () => {

@@ -14,7 +14,6 @@ import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLine
 import { FlowWatcher } from './src/flows.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
-import { DEFAULT_CONNECTIONS_FILE, readConnections, watchConnections } from './src/connections.js';
 import { PROJECTS_DIR, listSessions, transcriptDigest } from './src/transcripts.js';
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
@@ -81,8 +80,6 @@ export function claudeLauncher(command) {
  * @param {number} [opts.autoStopMs]  if set, call onIdle once no page has been connected for this long
  * @param {() => void} [opts.onIdle]
  * @param {(o: {defaultDir: string}) => Promise<{path?: string, cancelled?: boolean}>} [opts.pickFolder]
- * @param {string} [opts.connectionsFile]  project connections shown on the map (tests override)
- * @param {number} [opts.connectionsPollMs]
  * @param {number} [opts.flowsPollMs]  how often each open session's flowcharts folder is checked
  * @param {boolean} [opts.autoResume]  on start, resume every saved session you didn't end yourself
  */
@@ -97,8 +94,6 @@ export function startServer({
   autoStopMs,
   onIdle = () => {},
   pickFolder = chooseFolder,
-  connectionsFile = DEFAULT_CONNECTIONS_FILE,
-  connectionsPollMs = 500,
   flowsPollMs = 500,
   autoResume = false,
 } = {}) {
@@ -245,18 +240,12 @@ export function startServer({
   ];
 
   server.on('request', createHandler({ getPort, token, mounts, routes }));
-  let connections = readConnections(connectionsFile);
-  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, connections: () => connections, flows: () => flows.all() });
+  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, flows: () => flows.all() });
   const flows = new FlowWatcher({ intervalMs: flowsPollMs, onChange: (cwd, charts) => broadcast({ type: 'flows', cwd, ...charts }) });
   // Charts are watched for the folders of running sessions only.
   const syncFlows = () => flows.sync(manager.list().filter((s) => !s.exited).map((s) => s.cwd));
   for (const event of ['created', 'exit', 'removed']) manager.on(event, syncFlows);
   server.on('close', () => flows.stopAll());
-  const stopWatching = watchConnections(connectionsFile, (list) => {
-    connections = list;
-    broadcast({ type: 'connections', list });
-  }, { intervalMs: connectionsPollMs });
-  server.on('close', stopWatching);
   const sendDormant = () => broadcast({ type: 'dormant', list: dormant() });
   registry.on('change', sendDormant);
   manager.on('created', sendDormant);
