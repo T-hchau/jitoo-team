@@ -76,18 +76,21 @@ export function isSessionId(value) {
 
 /**
  * argv and env for one pane. A new pane gets a fresh `--session-id` (so it is resumable from
- * the start); a resumed pane uses `--resume <id>`.
+ * the start); a resumed pane uses `--resume <id>`. `appendSystemPrompt`, when given, is added
+ * to Claude's default system prompt for this launch.
  * @param {{ paneId: string, sessionId: string, resumeId?: string, serverUrl: string, token: string,
- *           settings: object, userStatusLineCommand?: string, baseEnv?: object }} opts
+ *           settings: object, userStatusLineCommand?: string, appendSystemPrompt?: string,
+ *           baseEnv?: object }} opts
  * @returns {{ args: string[], env: object, claudeSessionId: string }}
  */
-export function buildLaunch({ paneId, sessionId, resumeId, serverUrl, token, settings, userStatusLineCommand, baseEnv = process.env }) {
+export function buildLaunch({ paneId, sessionId, resumeId, serverUrl, token, settings, userStatusLineCommand, appendSystemPrompt, baseEnv = process.env }) {
   if (resumeId !== undefined && !isSessionId(resumeId)) throw new Error('invalid session id');
   const env = { ...paneEnv(baseEnv), CLAUDE_TEAM_URL: serverUrl, CLAUDE_TEAM_TOKEN: token, CLAUDE_TEAM_PANE: paneId };
   if (userStatusLineCommand) env.CLAUDE_TEAM_USER_STATUSLINE = userStatusLineCommand;
   const sessionArgs = resumeId ? ['--resume', resumeId] : ['--session-id', sessionId];
+  const promptArgs = appendSystemPrompt ? ['--append-system-prompt', appendSystemPrompt] : [];
   return {
-    args: [...sessionArgs, '--settings', JSON.stringify(settings)],
+    args: [...sessionArgs, '--settings', JSON.stringify(settings), ...promptArgs],
     env,
     claudeSessionId: resumeId ?? sessionId,
   };

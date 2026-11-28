@@ -52,6 +52,7 @@ test('panes survive a server restart as resumable entries; resume replaces them'
     assert.equal(res.status, 201);
     const resumed = await res.json();
     assert.equal(calls.at(-1).resumeId, registered.claudeSessionId, 'launcher got the resume id');
+    assert.equal(calls.at(-1).cwd, '/tmp', 'launcher got the pane folder');
     assert.equal(second.registry.get(pane.id), null, 'old entry retired');
     assert.equal(second.registry.get(resumed.id).claudeSessionId, registered.claudeSessionId);
     assert.deepEqual(await c2.get('/api/dormant'), []);

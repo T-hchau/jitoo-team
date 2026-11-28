@@ -11,6 +11,7 @@ import { tokenMatches } from './src/guard.js';
 import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
+import { flowInstruction } from './src/flow-instruction.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
 import { DEFAULT_CONNECTIONS_FILE, readConnections, watchConnections } from './src/connections.js';
@@ -56,11 +57,12 @@ function readUserStatusLine() {
 export function claudeLauncher(command) {
   const userStatusLine = readUserStatusLine();
   const settings = buildPaneSettings({ nodePath: process.execPath, reportScript: REPORT_SCRIPT, userStatusLine });
-  return ({ paneId, serverUrl, token, resumeId }) => ({
+  return ({ paneId, cwd, serverUrl, token, resumeId }) => ({
     command,
     ...buildLaunch({
       paneId, sessionId: randomUUID(), resumeId, serverUrl, token, settings,
       userStatusLineCommand: userStatusLine?.command,
+      appendSystemPrompt: flowInstruction(cwd),
     }),
   });
 }
@@ -70,7 +72,7 @@ export function claudeLauncher(command) {
  * @param {object} [opts]
  * @param {number} [opts.port]      0 picks a free port (tests)
  * @param {string} [opts.token]     secret hook reports must present
- * @param {(ctx: {paneId: string, serverUrl: string, token: string, resumeId?: string}) =>
+ * @param {(ctx: {paneId: string, cwd: string, serverUrl: string, token: string, resumeId?: string}) =>
  *         {command: string, args: string[], env: object, claudeSessionId: string}} [opts.launcher]
  * @param {SessionManager} [opts.manager]
  * @param {string} [opts.registryFile]  where resumable panes are remembered
@@ -161,7 +163,7 @@ export function startServer({
     if (resumeId !== undefined && !isSessionId(resumeId)) return { error: 'invalid session id' };
 
     const paneId = randomUUID();
-    const { claudeSessionId, ...launch } = launcher({ paneId, serverUrl: `http://${HOST}:${getPort()}`, token, resumeId });
+    const { claudeSessionId, ...launch } = launcher({ paneId, cwd, serverUrl: `http://${HOST}:${getPort()}`, token, resumeId });
     if (typeof replacePaneId === 'string') {
       manager.remove(replacePaneId);
       registry.remove(replacePaneId);
