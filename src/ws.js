@@ -2,7 +2,7 @@
 // Server → client: {type:'sessions', list} | {type:'replay', id, data} | {type:'created', session}
 //                | {type:'output', id, data} | {type:'exit', id, exitCode} | {type:'removed', id}
 //                | {type:'status', id, state} | {type:'account', state} | {type:'dormant', list}
-//                | {type:'connections', list}
+//                | {type:'connections', list} | {type:'flows', cwd, list}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows} | {type:'redraw', id}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
@@ -17,9 +17,10 @@ export function upgradeAllowed(headers, port) {
 /**
  * @param {import('node:http').Server} server
  * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore,
- *           getPort: () => number, dormant?: () => object[], connections?: () => object[] }} deps
+ *           getPort: () => number, dormant?: () => object[], connections?: () => object[],
+ *           flows?: () => {cwd: string, list: object[]}[] }} deps
  */
-export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], connections = () => [] }) {
+export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], connections = () => [], flows = () => [] }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
@@ -49,6 +50,7 @@ export function attachWebSocket(server, { manager, store, getPort, dormant = () 
     ws.send(JSON.stringify({ type: 'account', state: store.account }));
     ws.send(JSON.stringify({ type: 'dormant', list: dormant() }));
     ws.send(JSON.stringify({ type: 'connections', list: connections() }));
+    for (const { cwd, list: charts } of flows()) ws.send(JSON.stringify({ type: 'flows', cwd, list: charts }));
     for (const s of list) {
       const data = manager.scrollback(s.id);
       if (data) ws.send(JSON.stringify({ type: 'replay', id: s.id, data }));

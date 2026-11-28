@@ -1,9 +1,10 @@
 // Project connections: which projects relate to each other, kept in a small JSON file that any
 // Claude session (e.g. a knowledge-map project) can edit. Format:
 //   { "connections": [ { "from": "~/Code/knowledge-map", "to": "~/Code/claude-team", "label": "records" } ] }
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileSignature, poll } from './poll.js';
 
 export const DEFAULT_CONNECTIONS_FILE = join(homedir(), '.claude-team', 'connections.json');
 const LABEL_MAX = 80;
@@ -48,35 +49,10 @@ export function readConnections(file, home = homedir()) {
   }
 }
 
-/** Identity + size + mtime: changes on every edit, atomic replace, create or delete. */
-function signature(file) {
-  try {
-    const s = statSync(file);
-    return `${s.ino}:${s.size}:${s.mtimeMs}`;
-  } catch {
-    return 'missing';
-  }
-}
-
 /**
  * Call onChange(list) whenever the file's contents change, including when it is created,
- * replaced atomically or deleted. Polls one stat per interval, and re-reads only when the
- * stat changes. (fs.watchFile isn't used: it takes its first reading asynchronously, so a
- * file created right after watching starts can be missed.) Returns a function that stops.
+ * replaced atomically or deleted. Returns a function that stops.
  */
 export function watchConnections(file, onChange, { intervalMs = 500, home = homedir() } = {}) {
-  let sig = signature(file); // taken before the read: any later change gets noticed
-  let last = JSON.stringify(readConnections(file, home));
-  const timer = setInterval(() => {
-    const next = signature(file);
-    if (next === sig) return;
-    sig = next;
-    const list = readConnections(file, home);
-    const text = JSON.stringify(list);
-    if (text === last) return;
-    last = text;
-    onChange(list);
-  }, intervalMs);
-  timer.unref();
-  return () => clearInterval(timer);
+  return poll({ signature: () => fileSignature(file), read: () => readConnections(file, home), onChange, intervalMs });
 }

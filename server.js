@@ -12,6 +12,7 @@ import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { flowInstruction } from './src/flow-instruction.js';
+import { FlowWatcher } from './src/flows.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
 import { DEFAULT_CONNECTIONS_FILE, readConnections, watchConnections } from './src/connections.js';
@@ -83,6 +84,7 @@ export function claudeLauncher(command) {
  * @param {(o: {defaultDir: string}) => Promise<{path?: string, cancelled?: boolean}>} [opts.pickFolder]
  * @param {string} [opts.connectionsFile]  project connections shown on the map (tests override)
  * @param {number} [opts.connectionsPollMs]
+ * @param {number} [opts.flowsPollMs]  how often each open session's flowcharts folder is checked
  * @param {boolean} [opts.autoResume]  on start, resume every saved session you didn't end yourself
  */
 export function startServer({
@@ -98,6 +100,7 @@ export function startServer({
   pickFolder = chooseFolder,
   connectionsFile = DEFAULT_CONNECTIONS_FILE,
   connectionsPollMs = 500,
+  flowsPollMs = 500,
   autoResume = false,
 } = {}) {
   if (!launcher) {
@@ -244,7 +247,12 @@ export function startServer({
 
   server.on('request', createHandler({ getPort, token, mounts, routes }));
   let connections = readConnections(connectionsFile);
-  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, connections: () => connections });
+  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, connections: () => connections, flows: () => flows.all() });
+  const flows = new FlowWatcher({ intervalMs: flowsPollMs, onChange: (cwd, list) => broadcast({ type: 'flows', cwd, list }) });
+  // Charts are watched for the folders of running sessions only.
+  const syncFlows = () => flows.sync(manager.list().filter((s) => !s.exited).map((s) => s.cwd));
+  for (const event of ['created', 'exit', 'removed']) manager.on(event, syncFlows);
+  server.on('close', () => flows.stopAll());
   const stopWatching = watchConnections(connectionsFile, (list) => {
     connections = list;
     broadcast({ type: 'connections', list });
