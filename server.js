@@ -20,6 +20,7 @@ import { PROJECTS_DIR, listSessions, transcriptDigest } from './src/transcripts.
 import { StatusStore } from './src/status/store.js';
 import { hooksSource } from './src/status/sources/hooks.js';
 import { activitySource } from './src/status/sources/activity.js';
+import { flowSource } from './src/status/sources/flow.js';
 import { statuslineSource } from './src/status/sources/statusline.js';
 import { tokensSource } from './src/status/sources/tokens.js';
 import { replySource } from './src/status/sources/reply.js';
@@ -33,7 +34,7 @@ export const DEFAULT_PORT = 7420;
 export const DEFAULT_REGISTRY_FILE = join(ROOT, 'data', 'sessions.json');
 
 /** Status sources, applied in order. Add a source here to feed new data into the dashboard. */
-export const SOURCES = [hooksSource, activitySource, statuslineSource, tokensSource, replySource, ptySource];
+export const SOURCES = [hooksSource, activitySource, flowSource, statuslineSource, tokensSource, replySource, ptySource];
 
 /** Hook events after which token totals are re-read from the transcript. */
 const TOKEN_REFRESH_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
