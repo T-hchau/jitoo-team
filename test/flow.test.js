@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { flowSource, TOUCHED_MAX, touchedFile } from '../src/status/sources/flow.js';
-import { activeLabel, chartFor, escapeXml, flowSvg, layoutFlow, linkFlow, linkProject, wrapLabel } from '../public/flow.js';
+import { activeLabel, chartCaption, chartFor, chartTabs, escapeXml, flowSvg, layoutFlow, linkFlow, linkProject, wrapLabel } from '../public/flow.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
 const pre = (tool_name, tool_input, cwd = '/proj') => hook('PreToolUse', { tool_name, tool_input, cwd });
@@ -148,6 +148,29 @@ test('chartFor: falls back to whichever chart exists, or null', () => {
   assert.deepEqual(chartFor('idle', f, null), { kind: 'feature', link: f }, 'idle with no project graph');
   assert.equal(chartFor('working', null, null), null);
   assert.equal(chartFor('idle', null, null), null);
+});
+
+test('chartCaption: a feature names itself and its step, or says it is mapping the flow', () => {
+  const f = { flow: { ...feat, feature: 'Add session' }, activeId: 'api', visited: ['api'] };
+  assert.deepEqual(chartCaption('feature', f), { title: 'Add session', line: 'on: api' });
+  assert.deepEqual(chartCaption('feature', { ...f, activeId: null }), { title: 'Add session', line: 'mapping the flow' });
+});
+
+test('chartCaption: the project graph names the last part, or says idle', () => {
+  const p = { flow: { ...project, nodes: [{ id: 'front', label: 'Overview cards', files: [] }] }, activeId: 'front', visited: ['front'] };
+  assert.deepEqual(chartCaption('project', p), { title: 'Project', line: 'last on: Overview cards' });
+  assert.deepEqual(chartCaption('project', { ...p, activeId: null }), { title: 'Project', line: 'idle' });
+  assert.deepEqual(chartCaption('project', { ...p, activeId: 'ghost' }), { title: 'Project', line: 'idle' }, 'an id not in the graph');
+});
+
+test('chartTabs: one tab per chart the bot has, feature first', () => {
+  const f = featLink('front');
+  const p = linkProject([], project, f);
+  assert.deepEqual(chartTabs({ feature: f, project: p }), [{ kind: 'feature', label: 'Feature' }, { kind: 'project', label: 'Project' }]);
+  assert.deepEqual(chartTabs({ feature: null, project: p }), [{ kind: 'project', label: 'Project' }]);
+  assert.deepEqual(chartTabs({ feature: f, project: null }), [{ kind: 'feature', label: 'Feature' }]);
+  assert.deepEqual(chartTabs({ feature: null, project: null }), []);
+  assert.deepEqual(chartTabs(undefined), [], 'a session that is gone');
 });
 
 const ids = (...list) => list.map((id) => ({ id, label: id, files: [] }));

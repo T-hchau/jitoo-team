@@ -3,7 +3,7 @@
 // render* functions build DOM and are only called in the browser.
 import { compact } from './widgets.js';
 import { botMarkup, hueFor } from './bot.js';
-import { activeLabel, flowSvg } from './flow.js';
+import { chartCaption, flowSvg } from './flow.js';
 
 /**
  * Lanes, most urgent first. `pick` lists which state fields describe the session best in that
@@ -128,18 +128,17 @@ function spark(values) {
   return wrap;
 }
 
-/** The bot's feature chart as a small button; it opens the full view, not the session. */
+/** The bot's chart (feature or project) as a small button; it opens the full view, not the session. */
 function miniFlow(session, onFlow) {
-  const link = session.flow;
-  const button = el('button', 'card-flow');
+  const { kind, link } = session.chart;
+  const button = el('button', `card-flow ${kind}`);
   button.type = 'button';
-  button.title = 'Show the full feature flow';
+  button.title = kind === 'project' ? 'Show the project graph' : 'Show the full feature flow';
   const chart = el('span', 'card-flow-chart');
   chart.innerHTML = flowSvg(link, { mini: true }); // all chart text is escaped by flowSvg
   const caption = el('span', 'card-flow-caption');
-  caption.append(el('strong', '', link.flow.feature));
-  const step = activeLabel(link);
-  caption.append(el('span', '', step ? `on: ${step}` : 'mapping the flow'));
+  const { title, line } = chartCaption(kind, link);
+  caption.append(el('strong', '', title), el('span', '', line));
   button.append(chart, caption);
   // Inside a card that is itself a button: keep clicks and keys from opening the session.
   button.addEventListener('click', (e) => {
@@ -175,7 +174,7 @@ function card(session, onOpen, onFlow) {
   title.append(el('h3', '', session.name), el('span', 'card-path', session.cwd.replace(/^\/Users\/[^/]+/, '~')), pill);
   head.append(bot, title);
   node.append(head);
-  if (session.flow && onFlow) node.append(miniFlow(session, onFlow));
+  if (session.chart && onFlow) node.append(miniFlow(session, onFlow));
 
   const summary = summaryOf(state, lane);
   const body = el('p', 'card-summary');
@@ -208,7 +207,7 @@ function card(session, onOpen, onFlow) {
 
 /**
  * One column per lane, cards inside. Keeps keyboard focus on the same card across re-renders.
- * A session with a linked feature chart (`session.flow`) shows it; clicking it calls onFlow(id).
+ * A session with a chart (`session.chart`: feature or project) shows it; clicking it calls onFlow(id).
  */
 export function renderCards(container, sessions, onOpen, onFlow) {
   const active = container.contains(document.activeElement) ? document.activeElement : null;

@@ -7,7 +7,7 @@ import { setupZoom, termFontSize } from './zoom.js';
 import { renderMap } from './map.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
-import { activeLabel, flowSvg, linkFlow } from './flow.js';
+import { chartCaption, chartFor, chartTabs, flowSvg, linkFlow, linkProject } from './flow.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -33,6 +33,7 @@ const flowView = document.getElementById('flow-view');
 const flowViewTitle = document.getElementById('flow-view-title');
 const flowViewSub = document.getElementById('flow-view-sub');
 const flowViewChart = document.getElementById('flow-view-chart');
+const flowViewTabs = document.getElementById('flow-view-tabs');
 
 const panes = new Map();
 let socket;
@@ -40,8 +41,9 @@ let termFont = termFontSize(1);
 let connections = [];
 /** Charts per session folder, as sent by the server: { list: feature charts, project: graph|null }. */
 const flowsByCwd = new Map();
-/** Id of the session whose chart is open full size, or null. */
+/** Id of the session whose chart is open full size, or null, and the tab shown ('feature'|'project'). */
 let flowViewId = null;
+let flowViewKind = null;
 
 const conn = {
   send(msg) {
@@ -52,9 +54,17 @@ const conn = {
 /** Id of the session shown 1:1, or null while the overview is shown. */
 let openId = null;
 
+/** A session's charts: `charts` has each kind it has, `chart` is the one its card shows. */
+function chartsOf(p) {
+  const touched = p.state?.touchedFiles;
+  const { list, project } = flowsByCwd.get(p.cwd) ?? {};
+  const feature = linkFlow(touched, list);
+  const charts = { feature, project: linkProject(touched, project, feature) };
+  return { charts, chart: chartFor(p.exited ? 'stopped' : p.state?.status, charts.feature, charts.project) };
+}
+
 const sessions = () => [...panes.values()].map((p) => ({
-  id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited,
-  flow: linkFlow(p.state?.touchedFiles, flowsByCwd.get(p.cwd)?.list),
+  id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited, ...chartsOf(p),
 }));
 
 /** Redraw everything derived from session state: cards, stats, switcher, attention. */
@@ -94,28 +104,56 @@ function showOverview() {
   if (was) cardsEl.querySelector(`[data-id="${CSS.escape(was)}"]`)?.focus();
 }
 
-/** Open a bot's feature chart full size; it follows the bot live until closed. */
+/** Open a bot's chart full size, on the tab its card shows; it follows the bot live until closed. */
 function openFlow(id) {
+  const list = sessions();
   flowViewId = id;
-  renderFlowView(sessions());
+  flowViewKind = list.find((s) => s.id === id)?.chart?.kind ?? null;
+  renderFlowView(list);
   if (flowViewId && !flowView.open) flowView.showModal();
 }
 
 function renderFlowView(list) {
   if (flowViewId === null) return;
   const session = list.find((s) => s.id === flowViewId);
-  if (!session?.flow) {
+  const tabs = chartTabs(session?.charts);
+  if (!tabs.length) {
     flowView.close();
     return;
   }
-  const step = activeLabel(session.flow);
-  flowViewTitle.textContent = session.flow.flow.feature;
-  flowViewSub.textContent = step ? `${session.name} is working on: ${step}` : `${session.name} is mapping the flow`;
-  const markup = flowSvg(session.flow, { cwd: session.cwd }); // chart text is escaped by flowSvg
+  // The chosen tab holds while the view is open; it moves only if that chart disappears.
+  if (!tabs.some((t) => t.kind === flowViewKind)) flowViewKind = tabs[0].kind;
+  renderFlowTabs(tabs);
+  const link = session.charts[flowViewKind];
+  const { title, line } = chartCaption(flowViewKind, link);
+  flowViewTitle.textContent = title;
+  flowViewSub.textContent = `${session.name} · ${line}`;
+  const markup = flowSvg(link, { cwd: session.cwd }); // chart text is escaped by flowSvg
   if (flowViewChart.dataset.markup !== markup) {
     flowViewChart.innerHTML = markup;
     flowViewChart.dataset.markup = markup;
   }
+}
+
+function renderFlowTabs(tabs) {
+  const key = tabs.map((t) => t.kind).join();
+  if (flowViewTabs.dataset.key !== key) { // rebuilt only when the set changes, so focus stays put
+    flowViewTabs.dataset.key = key;
+    flowViewTabs.replaceChildren(...tabs.map(({ kind, label }) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'flow-tab';
+      tab.textContent = label;
+      tab.dataset.kind = kind;
+      tab.setAttribute('role', 'tab');
+      tab.addEventListener('click', () => {
+        flowViewKind = kind;
+        renderFlowView(sessions());
+      });
+      return tab;
+    }));
+  }
+  for (const tab of flowViewTabs.children) tab.setAttribute('aria-selected', String(tab.dataset.kind === flowViewKind));
 }
 
 flowView.addEventListener('close', () => { flowViewId = null; });

@@ -190,3 +190,19 @@ export function flowSvg(link, { mini = false, cwd = '' } = {}) {
 
 /** The current step's label, or null when the bot isn't on a step of the chart yet. */
 export const activeLabel = (link) => link.flow.nodes.find((n) => n.id === link.activeId)?.label ?? null;
+
+/** How each kind of chart is named, and what its lit node means. */
+const KINDS = {
+  feature: { tab: 'Feature', title: (link) => link.flow.feature, on: (step) => `on: ${step}`, none: 'mapping the flow' },
+  project: { tab: 'Project', title: () => 'Project', on: (part) => `last on: ${part}`, none: 'idle' },
+};
+
+/** The kinds of chart a session has, in tab order: [{ kind, label }]. */
+export const chartTabs = (charts) => Object.keys(KINDS).filter((kind) => charts?.[kind]).map((kind) => ({ kind, label: KINDS[kind].tab }));
+
+/** Caption for a chart of `kind`: its title and a line naming the lit node. */
+export function chartCaption(kind, link) {
+  const k = KINDS[kind];
+  const step = activeLabel(link);
+  return { title: k.title(link), line: step ? k.on(step) : k.none };
+}

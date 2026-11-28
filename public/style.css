@@ -321,6 +321,15 @@ button, input { font: inherit; color: inherit; }
 .card-flow-chart .flow-edge { stroke-width: 1.5; }
 .card-flow-caption { display: flex; flex-direction: column; gap: 1px; font-size: 0.85em; line-height: 1.4; overflow-wrap: anywhere; }
 .card-flow-caption span { color: var(--working); font-weight: 600; }
+.card-flow.project .card-flow-caption span { color: var(--idle); }
+
+.flow-view-tabs { display: flex; gap: 6px; }
+.flow-tab {
+  padding: 4px 14px; border: 2px solid var(--line-soft); border-radius: 999px; background: transparent;
+  color: var(--muted); font: inherit; font-weight: 700; cursor: pointer;
+}
+.flow-tab:hover, .flow-tab:focus-visible { color: var(--text); border-color: var(--line); outline: none; }
+.flow-tab[aria-selected='true'] { color: var(--ink); background: var(--working); border-color: var(--working); }
 
 .flow-view {
   padding: 0; max-width: min(1100px, 94vw); max-height: 88vh; color: var(--text);
