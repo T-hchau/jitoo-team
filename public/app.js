@@ -38,7 +38,7 @@ const panes = new Map();
 let socket;
 let termFont = termFontSize(1);
 let connections = [];
-/** Feature charts per session folder, as sent by the server. */
+/** Charts per session folder, as sent by the server: { list: feature charts, project: graph|null }. */
 const flowsByCwd = new Map();
 /** Id of the session whose chart is open full size, or null. */
 let flowViewId = null;
@@ -54,7 +54,7 @@ let openId = null;
 
 const sessions = () => [...panes.values()].map((p) => ({
   id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited,
-  flow: linkFlow(p.state?.touchedFiles, flowsByCwd.get(p.cwd)),
+  flow: linkFlow(p.state?.touchedFiles, flowsByCwd.get(p.cwd)?.list),
 }));
 
 /** Redraw everything derived from session state: cards, stats, switcher, attention. */
@@ -295,8 +295,8 @@ const onMessage = {
     connections = list;
     render();
   },
-  flows: ({ cwd, list }) => {
-    flowsByCwd.set(cwd, list);
+  flows: ({ cwd, list, project }) => {
+    flowsByCwd.set(cwd, { list, project });
     render();
   },
 };

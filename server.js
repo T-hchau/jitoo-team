@@ -247,7 +247,7 @@ export function startServer({
   server.on('request', createHandler({ getPort, token, mounts, routes }));
   let connections = readConnections(connectionsFile);
   const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, connections: () => connections, flows: () => flows.all() });
-  const flows = new FlowWatcher({ intervalMs: flowsPollMs, onChange: (cwd, list) => broadcast({ type: 'flows', cwd, list }) });
+  const flows = new FlowWatcher({ intervalMs: flowsPollMs, onChange: (cwd, charts) => broadcast({ type: 'flows', cwd, ...charts }) });
   // Charts are watched for the folders of running sessions only.
   const syncFlows = () => flows.sync(manager.list().filter((s) => !s.exited).map((s) => s.cwd));
   for (const event of ['created', 'exit', 'removed']) manager.on(event, syncFlows);

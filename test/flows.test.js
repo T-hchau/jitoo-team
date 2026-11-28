@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { FlowWatcher, MAX_NODES, parseFlow, readFlows } from '../src/flows.js';
-import { flowsDir } from '../src/flow-instruction.js';
+import { FlowWatcher, MAX_NODES, parseFlow, readCharts } from '../src/flows.js';
+import { flowsDir, projectFile } from '../src/flow-instruction.js';
 import { dirSignature, poll } from '../src/poll.js';
 import { startServer } from '../server.js';
 import { catLauncher, tempRegistryFile } from './helpers.js';
@@ -76,18 +76,62 @@ test('parseFlow rejects files with no usable nodes', () => {
   assert.ok(parse({ nodes: [{ id: 'a' }] }).edges.length === 0, 'missing edges is fine');
 });
 
-test('readFlows reads only valid *.json charts, sorted, and survives a missing folder', () => {
+test('readCharts reads only valid *.json charts, sorted, and survives a missing folder', () => {
   const cwd = tempProject();
-  assert.deepEqual(readFlows(cwd), []);
+  assert.deepEqual(readCharts(cwd), { list: [], project: null });
   writeFlow(cwd, 'b.json', { feature: 'B', nodes: [{ id: 'x' }] });
   writeFlow(cwd, 'a.json', { feature: 'A', nodes: [{ id: 'x' }] });
   writeFlow(cwd, 'broken.json', '{ nope');
   writeFlow(cwd, 'notes.txt', { feature: 'T', nodes: [{ id: 'x' }] });
   writeFlow(cwd, 'huge.json', JSON.stringify({ nodes: [{ id: 'x', label: 'z'.repeat(300 * 1024) }] }));
-  assert.deepEqual(readFlows(cwd).map((f) => [f.feature, f.path]), [
+  assert.deepEqual(readCharts(cwd).list.map((f) => [f.feature, f.path]), [
     ['A', join(flowsDir(cwd), 'a.json')],
     ['B', join(flowsDir(cwd), 'b.json')],
   ]);
+});
+
+test('parseFlow keeps a usable part and drops anything else', () => {
+  assert.equal(parse({ part: ' cards ', nodes: [{ id: 'a' }] }).part, 'cards');
+  assert.equal(parse({ part: 3, nodes: [{ id: 'a' }] }).part, '3');
+  for (const bad of [undefined, '', '  ', null, {}, ['x'], true]) {
+    assert.ok(!('part' in parse({ part: bad, nodes: [{ id: 'a' }] })), String(bad));
+  }
+});
+
+const writeProject = (cwd, graph) => {
+  mkdirSync(join(cwd, '.claude-team'), { recursive: true });
+  writeFileSync(projectFile(cwd), typeof graph === 'string' ? graph : JSON.stringify(graph));
+};
+
+test('readCharts reads project.json as the project graph, separate from the feature charts', () => {
+  const cwd = tempProject();
+  writeProject(cwd, { feature: 'Project', nodes: [{ id: 'cards', label: 'Overview cards', files: ['public/overview.js'] }] });
+  const { list, project } = readCharts(cwd);
+  assert.deepEqual(list, [], 'the graph is not a feature chart');
+  assert.equal(project.path, projectFile(cwd));
+  assert.deepEqual(project.nodes, [{ id: 'cards', label: 'Overview cards', files: [join(cwd, 'public/overview.js')] }]);
+  writeProject(cwd, '{ broken');
+  assert.equal(readCharts(cwd).project, null, 'an invalid graph is null');
+});
+
+test('FlowWatcher follows project.json being created, edited and deleted', async () => {
+  const cwd = tempProject();
+  const { push, next } = changes();
+  const watcher = new FlowWatcher({ intervalMs: 20, onChange: (dir, charts) => push(charts) });
+  const parts = (charts) => charts.project?.nodes.map((n) => n.id) ?? null;
+  try {
+    const started = next();
+    watcher.sync([cwd]);
+    assert.equal(parts(await started), null);
+    writeProject(cwd, { nodes: [{ id: 'a' }] });
+    assert.deepEqual(parts(await next()), ['a']);
+    writeProject(cwd, { nodes: [{ id: 'a' }, { id: 'b' }] });
+    assert.deepEqual(parts(await next()), ['a', 'b']);
+    rmSync(projectFile(cwd));
+    assert.equal(parts(await next()), null);
+  } finally {
+    watcher.stopAll();
+  }
 });
 
 test('dirSignature changes on add, edit and delete, ignoring filtered names', () => {
@@ -127,12 +171,12 @@ test('poll calls onChange only when the read value changes', async () => {
 test('FlowWatcher reports on start and follows create, atomic replace, invalid file and delete', async () => {
   const cwd = tempProject();
   const { push, next } = changes();
-  const watcher = new FlowWatcher({ intervalMs: 20, onChange: (dir, list) => push({ dir, list }) });
+  const watcher = new FlowWatcher({ intervalMs: 20, onChange: (dir, charts) => push({ dir, ...charts }) });
   const features = (v) => v.list.map((f) => f.feature);
   try {
     const started = next();
     watcher.sync([cwd]);
-    assert.deepEqual(await started, { dir: cwd, list: [] }, 'reports the folder when watching starts');
+    assert.deepEqual(await started, { dir: cwd, list: [], project: null }, 'reports the folder when watching starts');
 
     writeFlow(cwd, 'a.json', { feature: 'A', nodes: [{ id: 'x' }] });
     assert.deepEqual(features(await next()), ['A']);
@@ -148,7 +192,7 @@ test('FlowWatcher reports on start and follows create, atomic replace, invalid f
     await next();
     rmSync(join(flowsDir(cwd), 'a.json'));
     assert.deepEqual(features(await next()), []);
-    assert.deepEqual(watcher.all(), [{ cwd, list: [] }]);
+    assert.deepEqual(watcher.all(), [{ cwd, list: [], project: null }]);
   } finally {
     watcher.stopAll();
   }
@@ -193,9 +237,13 @@ test('the server watches open sessions\' folders and broadcasts their charts', a
     const msg = await first;
     assert.equal(msg.cwd, cwd);
     assert.deepEqual(msg.list.map((f) => [f.feature, f.nodes[0].files]), [['Feat', [join(cwd, 'src/a.js')]]]);
+    assert.equal(msg.project, null);
 
     writeFlow(cwd, 'feat.json', { feature: 'Feat v2', nodes: [{ id: 'a' }] });
     assert.equal((await next()).list[0].feature, 'Feat v2');
+
+    writeProject(cwd, { nodes: [{ id: 'core' }] });
+    assert.equal((await next()).project.nodes[0].id, 'core');
 
     // A page that connects later gets the charts straight away.
     const late = new WebSocket(`ws://127.0.0.1:${app.port}/ws`, { origin });
@@ -205,6 +253,8 @@ test('the server watches open sessions\' folders and broadcasts their charts', a
     }));
     late.close();
     assert.equal(onConnect.list[0].feature, 'Feat v2');
+    assert.equal(onConnect.cwd, cwd);
+    assert.equal(onConnect.project.nodes[0].id, 'core', 'a late page gets the project graph too');
   } finally {
     ws.close();
     await app.close();
