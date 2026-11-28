@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LANES, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
+import { LANES, filterByLane, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
 
 const lane = (id) => LANES.find((l) => l.id === id);
 
@@ -95,4 +95,40 @@ test('tokensOf reads the latest total', () => {
   assert.equal(tokensOf({ tokenHistory: [1, 5, 9] }), 9);
   assert.equal(tokensOf({}), 0);
   assert.equal(tokensOf(undefined), 0);
+});
+
+const crew = [
+  { id: 'w1', state: { status: 'working' } },
+  { id: 'off', state: { status: 'idle' }, exited: true },
+  { id: 'd1', state: { status: 'idle' } },
+  { id: 'w2', state: { status: 'working' } },
+  { id: 'q1', state: { status: 'idle', question: { text: 'Ship?', from: 'reply' } } },
+  { id: 'n1', state: { status: 'needs-input' } },
+  { id: 'w3', state: { status: 'starting' } },
+];
+const ids = (list) => list.map((s) => s.id);
+
+const SORTED = ['n1', 'q1', 'd1', 'w1', 'w2', 'w3', 'off'];
+
+test('filterByLane off: everyone, most urgent first, original order kept within a lane', () => {
+  const all = filterByLane(crew, null);
+  assert.equal(all.filter, null);
+  assert.deepEqual(ids(all.items), SORTED);
+  assert.equal(crew[0].id, 'w1', 'input is not reordered');
+});
+
+test('filterByLane on: only that lane', () => {
+  const working = filterByLane(crew, 'working');
+  assert.equal(working.filter, 'working');
+  assert.deepEqual(ids(working.items), ['w1', 'w2', 'w3']);
+  assert.deepEqual(ids(filterByLane(crew, 'stopped').items), ['off']);
+});
+
+test('filterByLane: a filter clears itself when its lane empties or is unknown', () => {
+  const noneDone = crew.filter((s) => s.id !== 'd1');
+  const cleared = filterByLane(noneDone, 'done');
+  assert.equal(cleared.filter, null);
+  assert.deepEqual(ids(cleared.items), SORTED.filter((id) => id !== 'd1'));
+  assert.equal(filterByLane(crew, 'nope').filter, null);
+  assert.deepEqual(filterByLane([], 'working'), { filter: null, items: [] });
 });

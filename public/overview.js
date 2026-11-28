@@ -16,11 +16,11 @@ const asking = (s) => s.question?.from === 'tool' || (s.question?.from === 'repl
  * lane, in order of preference. Add a lane (or reorder) here; nothing else needs to change.
  */
 export const LANES = [
-  { id: 'needs', label: 'Needs you', pill: 'Needs you', match: (s, x) => live(s, x) && s.status === 'needs-input', verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'No bot is waiting on you.' },
-  { id: 'questions', label: 'Questions', pill: 'Question', match: (s, x) => live(s, x) && s.status !== 'needs-input' && asking(s), verb: 'Asks:', pick: ['question', 'prompt'], empty: 'No bot has a question.' },
-  { id: 'done', label: 'Done', pill: 'Done', match: (s, x) => live(s, x) && s.status === 'idle' && !asking(s), verb: 'Finished', pick: ['reply', 'prompt', 'current'], empty: 'No bot has finished yet.' },
-  { id: 'working', label: 'Working', pill: 'Working', match: (s, x) => live(s, x) && (s.status === 'working' || s.status === 'starting') && !asking(s), verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'No bot is busy right now.' },
-  { id: 'stopped', label: 'Off duty', pill: 'Off duty', match: (s, x) => !live(s, x), verb: 'Last asked', pick: ['reply', 'prompt'], empty: 'The whole crew is on shift.' },
+  { id: 'needs', label: 'Needs you', pill: 'Needs you', match: (s, x) => live(s, x) && s.status === 'needs-input', verb: 'Blocked on', pick: ['activity', 'current', 'prompt'] },
+  { id: 'questions', label: 'Questions', pill: 'Question', match: (s, x) => live(s, x) && s.status !== 'needs-input' && asking(s), verb: 'Asks:', pick: ['question', 'prompt'] },
+  { id: 'done', label: 'Done', pill: 'Done', match: (s, x) => live(s, x) && s.status === 'idle' && !asking(s), verb: 'Finished', pick: ['reply', 'prompt', 'current'] },
+  { id: 'working', label: 'Working', pill: 'Working', match: (s, x) => live(s, x) && (s.status === 'working' || s.status === 'starting') && !asking(s), verb: 'Working on', pick: ['current', 'activity', 'prompt'] },
+  { id: 'stopped', label: 'Off duty', pill: 'Off duty', match: (s, x) => !live(s, x), verb: 'Last asked', pick: ['reply', 'prompt'] },
 ];
 const FALLBACK_LANE = LANES.find((l) => l.id === 'working');
 
@@ -75,6 +75,17 @@ export function sparkPoints(values, w, h, pad = 1.5) {
 /** Sessions grouped by lane, every lane in LANES order: [{ lane, items }]. */
 export function groupByLane(sessions) {
   return LANES.map((lane) => ({ lane, items: sessions.filter((s) => laneOf(s.state, s.exited) === lane) }));
+}
+
+/**
+ * The cards to show for a lane filter (a lane id, or null for all): most urgent first (LANES
+ * order), keeping their order within a lane.
+ * A filter on a lane with no sessions left clears itself: returns { filter: null, items: all }.
+ */
+export function filterByLane(sessions, filter) {
+  const groups = groupByLane(sessions);
+  const chosen = groups.find((g) => g.lane.id === filter && g.items.length);
+  return chosen ? { filter, items: chosen.items } : { filter: null, items: groups.flatMap((g) => g.items) };
 }
 
 /** Latest total tokens of a session (the last sparkline point), or 0. */
@@ -213,24 +224,21 @@ function card(session, onOpen, onFlow) {
   return node;
 }
 
+/** The focused element under root (or null), and the data-<key> of its closest ancestor having one. */
+function focusOf(root, key) {
+  const active = root.contains(document.activeElement) ? document.activeElement : null;
+  return { id: active?.closest(`[data-${key}]`)?.dataset[key] ?? null, active };
+}
+
 /**
- * One column per lane, cards inside. Keeps keyboard focus on the same card across re-renders.
- * A session with a chart (`session.chart`: feature or project) shows it; clicking it calls onFlow(id).
+ * One grid of cards, in the order given (see filterByLane). Keeps keyboard focus on the same card
+ * across re-renders. A session with a chart (`session.chart`: feature or project) shows it;
+ * clicking it calls onFlow(id).
  */
 export function renderCards(container, sessions, onOpen, onFlow) {
-  const active = container.contains(document.activeElement) ? document.activeElement : null;
-  const focusedId = active?.closest('[data-id]')?.dataset.id ?? null;
+  const { id: focusedId, active } = focusOf(container, 'id');
   const onChart = !!active?.classList.contains('card-flow');
-  container.replaceChildren(...groupByLane(sessions).map(({ lane, items }) => {
-    const section = el('section', `lane lane-${lane.id}`);
-    const h = el('h2', 'lane-title');
-    h.append(el('span', '', lane.label), el('span', 'lane-count', String(items.length)));
-    const list = el('div', 'lane-cards');
-    if (items.length) list.append(...items.map((s) => card(s, onOpen, onFlow)));
-    else list.append(el('p', 'lane-empty', lane.empty));
-    section.append(h, list);
-    return section;
-  }));
+  container.replaceChildren(...sessions.map((s) => card(s, onOpen, onFlow)));
   if (focusedId) {
     const cardEl = container.querySelector(`[data-id="${CSS.escape(focusedId)}"]`);
     (onChart ? cardEl?.querySelector('.card-flow') ?? cardEl : cardEl)?.focus();
@@ -238,15 +246,27 @@ export function renderCards(container, sessions, onOpen, onFlow) {
   tickDurations(container);
 }
 
-/** Header stats: one tile per lane, a stacked bar of the same split, and total tokens. */
-export function renderSummary(container, sessions) {
+/**
+ * Header stats: one tile per lane, a stacked bar of the same split, and total tokens.
+ * Each lane tile toggles the grid's filter: onFilter(laneId) to show only that lane, onFilter(null)
+ * for all. `filter` is the lane currently shown alone, or null.
+ */
+export function renderSummary(container, sessions, filter = null, onFilter = () => {}) {
   const counts = new Map(groupByLane(sessions).map((g) => [g.lane.id, g.items.length]));
   const total = sessions.length;
+  const { id: focusedLane } = focusOf(container, 'lane');
   const tiles = el('div', 'stat-tiles');
   const bar = el('div', 'stack-bar');
   for (const lane of LANES) {
     const n = counts.get(lane.id);
-    const tile = el('div', `stat lane-${lane.id}${n ? '' : ' zero'}`);
+    const on = filter === lane.id;
+    const tile = el('button', `stat lane-${lane.id}${n ? '' : ' zero'}`);
+    tile.type = 'button';
+    tile.dataset.lane = lane.id;
+    tile.disabled = !n;
+    tile.setAttribute('aria-pressed', String(on));
+    tile.title = on ? 'Show all bots' : `Show only ${lane.label}`;
+    tile.addEventListener('click', () => onFilter(on ? null : lane.id));
     const face = el('div', 'stat-bot');
     face.innerHTML = botMarkup(lane.id, 250);
     const text = el('div', 'stat-text');
@@ -267,6 +287,7 @@ export function renderSummary(container, sessions) {
   tiles.append(tokens);
   container.replaceChildren(tiles, bar);
   container.hidden = total === 0;
+  if (focusedLane) container.querySelector(`[data-lane="${CSS.escape(focusedLane)}"]`)?.focus();
 }
 
 /** One dot per session in the 1:1 view, to jump straight to another session. */

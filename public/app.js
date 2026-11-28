@@ -2,7 +2,7 @@
 // and the 1:1 view that shows one session's terminal full screen.
 import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
-import { renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
+import { filterByLane, renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
 import { setupZoom, termFontSize } from './zoom.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
@@ -64,14 +64,23 @@ const sessions = () => [...panes.values()].map((p) => ({
   id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited, ...chartsOf(p),
 }));
 
+/** Lane id the grid is filtered to (a summary tile is pressed), or null to show every bot. */
+let laneFilter = null;
+function setLaneFilter(id) {
+  laneFilter = id;
+  render();
+}
+
 /** Redraw everything derived from session state: cards, stats, switcher, attention. */
 function render() {
   const list = sessions();
-  renderSummary(summaryEl, list);
-  renderCards(cardsEl, list, openSession, openFlow);
+  const view = filterByLane(list, laneFilter);
+  laneFilter = view.filter; // clears itself once that lane empties
+  renderSummary(summaryEl, list, laneFilter, setLaneFilter);
+  renderCards(cardsEl, view.items, openSession, openFlow);
   renderFlowView(list);
   renderSwitcher(switcherEl, list, openId, openSession);
-  cardsEl.hidden = list.length === 0; // the napping bot says it better than four empty columns
+  cardsEl.hidden = list.length === 0; // the napping bot says it better than an empty grid
   overviewEl.classList.toggle('empty', list.length === 0);
   syncAttention();
 }
