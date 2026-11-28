@@ -5,8 +5,6 @@ import { claudeLauncher } from '../server.js';
 
 const ID = '12345678-90ab-cdef-1234-567890abcdef';
 const ctx = { paneId: 'p', cwd: '/Users/x/My Project', serverUrl: 'u', token: 't' };
-const promptFlags = (args) => args.filter((a) => a === '--append-system-prompt').length;
-const promptOf = (args) => args[args.indexOf('--append-system-prompt') + 1];
 
 test('flowsDir is .claude-team/flows inside the folder', () => {
   assert.equal(flowsDir('/a/b'), '/a/b/.claude-team/flows');
@@ -28,16 +26,11 @@ test('the format example in the instruction is valid JSON with edges between its
   for (const [from, to] of flow.edges) assert.ok(ids.has(from) && ids.has(to));
 });
 
-test('claudeLauncher appends the flow instruction once, for new and resumed panes', () => {
+test('claudeLauncher gives new and resumed panes their folder for the SessionStart hook', () => {
   const launch = claudeLauncher('/usr/bin/claude');
-  for (const args of [launch(ctx).args, launch({ ...ctx, resumeId: ID }).args]) {
-    assert.equal(promptFlags(args), 1);
-    assert.equal(promptOf(args), flowInstruction(ctx.cwd));
+  for (const { args, env } of [launch(ctx), launch({ ...ctx, resumeId: ID })]) {
+    assert.equal(env.CLAUDE_TEAM_CWD, ctx.cwd);
+    assert.ok(!args.includes('--append-system-prompt'), 'not used: it does not reach resumed sessions');
   }
-  assert.deepEqual(launch({ ...ctx, resumeId: ID }).args.slice(0, 2), ['--resume', ID]);
-});
-
-test('each pane gets the instruction for its own folder', () => {
-  const launch = claudeLauncher('/usr/bin/claude');
-  assert.match(promptOf(launch({ ...ctx, cwd: '/other' }).args), /\/other\/\.claude-team\/flows/);
+  assert.equal(launch({ ...ctx, cwd: '/other' }).env.CLAUDE_TEAM_CWD, '/other');
 });

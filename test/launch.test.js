@@ -71,13 +71,11 @@ test('buildLaunch: session id, settings JSON and pane env', () => {
   assert.deepEqual(env, { PATH: '/bin', CLAUDE_TEAM_URL: 'http://127.0.0.1:7420', CLAUDE_TEAM_TOKEN: 'tok', CLAUDE_TEAM_PANE: 'p1' });
 });
 
-test('buildLaunch adds --append-system-prompt only when text is given', () => {
+test('buildLaunch passes the pane folder as CLAUDE_TEAM_CWD when given', () => {
   const base = { paneId: 'p', sessionId: 's', serverUrl: 'u', token: 't', settings: {}, baseEnv: {} };
-  assert.ok(!buildLaunch(base).args.includes('--append-system-prompt'));
-  assert.ok(!buildLaunch({ ...base, appendSystemPrompt: '' }).args.includes('--append-system-prompt'));
-  const text = "line one\nit's '$HOME' `x`";
-  const { args } = buildLaunch({ ...base, appendSystemPrompt: text });
-  assert.deepEqual(args.slice(-2), ['--append-system-prompt', text], 'passed as one argv entry, unquoted');
+  assert.equal(buildLaunch(base).env.CLAUDE_TEAM_CWD, undefined);
+  assert.equal(buildLaunch({ ...base, cwd: '/My Code/x' }).env.CLAUDE_TEAM_CWD, '/My Code/x');
+  assert.deepEqual(buildLaunch({ ...base, cwd: '/x' }).args, ['--session-id', 's', '--settings', '{}'], 'argv unchanged');
 });
 
 test('paneEnv drops parent-session markers and keeps user config', () => {

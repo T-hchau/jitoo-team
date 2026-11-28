@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Run by Claude Code inside a pane:
-//   `node report.js hook`        — as a hook command (prints nothing)
+//   `node report.js hook`        — as a hook command. Prints nothing, except on SessionStart,
+//                                  where it hands Claude the pane's standing instructions
 //   `node report.js statusline`  — as the statusLine command: reports, then prints the
 //                                  user's own statusline (or a simple fallback line)
 // Reads the JSON payload on stdin and forwards it to the Claude Team server.
 // Must never block or break Claude: short timeouts, errors ignored, always exit 0.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { flowInstruction } from '../src/flow-instruction.js';
 
 const REPORT_TIMEOUT_MS = 1000;
 const USER_STATUSLINE_TIMEOUT_MS = 2000;
@@ -82,12 +84,36 @@ export async function statusline({ payloadText, env = process.env, fetchImpl = f
   return rendered ?? fallbackLine(payloadText);
 }
 
+/**
+ * What a hook prints back to Claude, or ''. On SessionStart (new, resumed, /clear or compact
+ * alike) it adds the flowchart instruction to the conversation, for the pane's own folder.
+ * (`--append-system-prompt` isn't used: it does not reach sessions started with --resume.)
+ */
+export function hookOutput(payloadText, env = process.env) {
+  if (!env.CLAUDE_TEAM_PANE) return '';
+  let payload;
+  try {
+    payload = JSON.parse(payloadText);
+  } catch {
+    return '';
+  }
+  if (payload?.hook_event_name !== 'SessionStart') return '';
+  const cwd = env.CLAUDE_TEAM_CWD || payload.cwd;
+  if (typeof cwd !== 'string' || !cwd.startsWith('/')) return '';
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: flowInstruction(cwd) } });
+}
+
 async function main() {
   const kind = process.argv[2] ?? 'hook';
   const payloadText = await readStdin().catch(() => '');
-  if (kind === 'statusline') process.stdout.write(await statusline({ payloadText }));
-  else await report({ kind, payloadText });
-  process.exit(0);
+  let out;
+  if (kind === 'statusline') out = await statusline({ payloadText });
+  else {
+    await report({ kind, payloadText });
+    out = hookOutput(payloadText);
+  }
+  // Exit once the output is flushed: on macOS, pipe writes are asynchronous.
+  process.stdout.write(out, () => process.exit(0));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

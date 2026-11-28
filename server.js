@@ -11,7 +11,6 @@ import { tokenMatches } from './src/guard.js';
 import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
-import { flowInstruction } from './src/flow-instruction.js';
 import { FlowWatcher } from './src/flows.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
@@ -63,8 +62,7 @@ export function claudeLauncher(command) {
     command,
     ...buildLaunch({
       paneId, sessionId: randomUUID(), resumeId, serverUrl, token, settings,
-      userStatusLineCommand: userStatusLine?.command,
-      appendSystemPrompt: flowInstruction(cwd),
+      userStatusLineCommand: userStatusLine?.command, cwd,
     }),
   });
 }

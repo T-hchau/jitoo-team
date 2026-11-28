@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { fallbackLine, report, runCommand, statusline } from '../bin/report.js';
+import { fallbackLine, hookOutput, report, runCommand, statusline } from '../bin/report.js';
+import { flowInstruction } from '../src/flow-instruction.js';
 
 const SAMPLE = JSON.stringify({ model: { display_name: 'Opus' }, context_window: { used_percentage: 33.6 } });
 
@@ -94,6 +95,35 @@ test('script: delivers to a real server and exits 0', async () => {
   assert.equal(code, 0);
   assert.equal(out, '', 'hook output must stay silent');
   assert.equal(bodies[0].payload.hook_event_name, 'Stop');
+});
+
+const start = (extra = {}) => JSON.stringify({ hook_event_name: 'SessionStart', source: 'resume', cwd: '/from/payload', ...extra });
+const contextOf = (out) => JSON.parse(out).hookSpecificOutput;
+
+test('hookOutput adds the flow instruction on SessionStart, for the pane folder', () => {
+  const out = contextOf(hookOutput(start(), { ...env, CLAUDE_TEAM_CWD: '/pane/dir' }));
+  assert.equal(out.hookEventName, 'SessionStart');
+  assert.equal(out.additionalContext, flowInstruction('/pane/dir'));
+  for (const source of ['startup', 'resume', 'clear', 'compact']) {
+    assert.ok(hookOutput(start({ source }), env), source);
+  }
+});
+
+test('hookOutput falls back to the payload cwd and stays silent otherwise', () => {
+  assert.equal(contextOf(hookOutput(start(), env)).additionalContext, flowInstruction('/from/payload'));
+  assert.equal(hookOutput(start(), {}), '', 'outside a Claude Team pane');
+  assert.equal(hookOutput(start({ cwd: undefined }), env), '', 'no folder known');
+  assert.equal(hookOutput(start({ cwd: 'relative' }), env), '');
+  assert.equal(hookOutput('{"hook_event_name":"Stop","cwd":"/x"}', env), '');
+  assert.equal(hookOutput('{"hook_event_name":"UserPromptSubmit","cwd":"/x"}', env), '');
+  assert.equal(hookOutput('not json', env), '');
+  assert.equal(hookOutput('null', env), '');
+});
+
+test('script: SessionStart prints the whole instruction as hook JSON, even with the server down', async () => {
+  const { code, out } = await runScript({ ...env, CLAUDE_TEAM_CWD: '/Users/x/My Project' }, start());
+  assert.equal(code, 0);
+  assert.equal(contextOf(out).additionalContext, flowInstruction('/Users/x/My Project'), 'not cut off at exit');
 });
 
 test('script: server down still exits 0 quickly', async () => {

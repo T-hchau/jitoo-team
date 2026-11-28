@@ -1,5 +1,6 @@
-// The instruction appended to each pane's system prompt so the bot keeps a flowchart of the
-// feature it is building. The dashboard reads these files to draw the chart on the bot's card.
+// The instruction each pane's SessionStart hook (bin/report.js) adds to the conversation, so
+// the bot keeps a flowchart of the feature it is building. The dashboard reads these files to
+// draw the chart on the bot's card.
 import { join } from 'node:path';
 
 /** Folder that holds a project's flowcharts, one JSON file per feature. */
