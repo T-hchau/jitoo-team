@@ -308,10 +308,27 @@ export function renderCards(container, sessions, actions) {
   tickDurations(container);
 }
 
+/** One filter tile: a bot, a count and a label; pressed while its filter is on. */
+function filterTile({ id, label, n, on, pose, title, onClick }) {
+  const tile = el('button', `stat lane-${id}${n ? '' : ' zero'}`);
+  tile.type = 'button';
+  tile.dataset.lane = id;
+  tile.disabled = !n;
+  tile.setAttribute('aria-pressed', String(on));
+  tile.title = title;
+  tile.addEventListener('click', onClick);
+  const face = el('div', 'stat-bot');
+  face.innerHTML = botMarkup(pose, 250);
+  const text = el('div', 'stat-text');
+  text.append(el('strong', '', String(n)), el('span', '', label));
+  tile.append(face, text);
+  return tile;
+}
+
 /**
- * Header stats: one tile per lane, a stacked bar of the same split, and total tokens.
- * Each lane tile toggles the grid's filter: onFilter(laneId) to show only that lane, onFilter(null)
- * for all. `filter` is the lane currently shown alone, or null.
+ * Header stats: an "All" tile, one tile per lane, a stacked bar of the same split, and total
+ * tokens. The tiles set the grid's filter: onFilter(laneId) to show only that lane, onFilter(null)
+ * for all (the All tile, or the pressed lane tile again). `filter` is the lane shown alone, or null.
  */
 export function renderSummary(container, sessions, filter = null, onFilter = () => {}) {
   const counts = new Map(groupByLane(sessions).map((g) => [g.lane.id, g.items.length]));
@@ -319,22 +336,17 @@ export function renderSummary(container, sessions, filter = null, onFilter = () 
   const { id: focusedLane } = focusOf(container, 'lane');
   const tiles = el('div', 'stat-tiles');
   const bar = el('div', 'stack-bar');
+  tiles.append(filterTile({
+    id: 'all', label: 'All bots', n: total, on: filter === null, pose: 'done', title: 'Show all bots', onClick: () => onFilter(null),
+  }));
   for (const lane of LANES) {
     const n = counts.get(lane.id);
     const on = filter === lane.id;
-    const tile = el('button', `stat lane-${lane.id}${n ? '' : ' zero'}`);
-    tile.type = 'button';
-    tile.dataset.lane = lane.id;
-    tile.disabled = !n;
-    tile.setAttribute('aria-pressed', String(on));
-    tile.title = on ? 'Show all bots' : `Show only ${lane.label}`;
-    tile.addEventListener('click', () => onFilter(on ? null : lane.id));
-    const face = el('div', 'stat-bot');
-    face.innerHTML = botMarkup(lane.id, 250);
-    const text = el('div', 'stat-text');
-    text.append(el('strong', '', String(n)), el('span', '', lane.label));
-    tile.append(face, text);
-    tiles.append(tile);
+    tiles.append(filterTile({
+      id: lane.id, label: lane.label, n, on, pose: lane.id,
+      title: on ? 'Show all bots' : `Show only ${lane.label}`,
+      onClick: () => onFilter(on ? null : lane.id),
+    }));
     if (n) {
       const seg = el('i', `lane-${lane.id}`);
       seg.style.flexGrow = String(n);

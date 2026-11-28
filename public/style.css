@@ -142,6 +142,7 @@ button, input { font: inherit; color: inherit; }
 
 /* Lane colours, used by tiles, bar segments, cards, bots and switcher dots. */
 .lane-needs { --lane: var(--attn); }
+.lane-all { --lane: #c9b8ff; }
 .lane-questions { --lane: var(--ask); }
 .lane-done { --lane: var(--idle); }
 .lane-working { --lane: var(--working); }
