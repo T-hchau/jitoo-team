@@ -12,6 +12,8 @@ import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { FlowWatcher } from './src/flows.js';
+import { graphRequest } from './src/flow-instruction.js';
+import { atPrompt } from './public/overview.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
 import { PROJECTS_DIR, listSessions, transcriptDigest } from './src/transcripts.js';
@@ -241,11 +243,20 @@ export function startServer({
   ];
 
   server.on('request', createHandler({ getPort, token, mounts, routes }));
-  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, flows: () => flows.all() });
+  /** Ask a bot to draw its project graph, only while it waits at its prompt (keys would answer a dialog otherwise). */
+  function drawGraph(id) {
+    const info = typeof id === 'string' ? manager.info(id) : null;
+    if (!info || !atPrompt(store.pane(id), info.exited)) return false;
+    return manager.submit(id, graphRequest(info.cwd));
+  }
+
+  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, flows: () => flows.all(), drawGraph });
   const flows = new FlowWatcher({ intervalMs: flowsPollMs, onChange: (cwd, charts) => broadcast({ type: 'flows', cwd, ...charts }) });
-  // Charts are watched for the folders of running sessions only.
-  const syncFlows = () => flows.sync(manager.list().filter((s) => !s.exited).map((s) => s.cwd));
+  // Charts are watched for every bot's folder: running, ended and paused.
+  const syncFlows = () => flows.sync([...manager.list().map((s) => s.cwd), ...dormant().map((e) => e.cwd)]);
   for (const event of ['created', 'exit', 'removed']) manager.on(event, syncFlows);
+  registry.on('change', syncFlows);
+  syncFlows(); // paused bots from the saved registry, before any pane starts
   server.on('close', () => flows.stopAll());
   const sendDormant = () => broadcast({ type: 'dormant', list: dormant() });
   registry.on('change', sendDormant);
@@ -277,7 +288,7 @@ export function startServer({
     server.listen(port, HOST, () => {
       server.off('error', reject);
       if (autoResume) resumeSaved(); // needs the port: panes report back to it
-      resolvePromise({ server, token, port: getPort(), manager, store, registry, close });
+      resolvePromise({ server, token, port: getPort(), manager, store, registry, drawGraph, close });
     });
   });
 }

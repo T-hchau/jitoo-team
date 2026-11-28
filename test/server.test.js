@@ -137,6 +137,28 @@ const report = (body, token = 'test-token') => {
   return call({ method: 'POST', path: '/api/report', headers: { 'content-type': 'application/json', 'x-claude-team-token': token }, body: text });
 };
 
+test('drawGraph types the request into a bot only while it waits at its prompt', async () => {
+  const { id } = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+  let out = '';
+  const onOut = (pid, data) => { if (pid === id) out += data; };
+  app.manager.on('output', onOut);
+  const hook = (hook_event_name, extra = {}) => app.store.apply({ paneId: id, kind: 'hook', payload: { hook_event_name, ...extra } });
+
+  assert.equal(app.drawGraph(id), false, 'still starting');
+  hook('UserPromptSubmit');
+  assert.equal(app.drawGraph(id), false, 'working');
+  hook('Notification', { notification_type: 'permission_prompt' });
+  assert.equal(app.drawGraph(id), false, 'keys would answer the permission prompt');
+  hook('Stop');
+  assert.equal(app.drawGraph(id), true, 'idle at its prompt');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(out.includes('/tmp/.claude-team/project.json'), 'the request reached the terminal');
+  assert.equal(app.drawGraph('nope'), false, 'unknown pane');
+  assert.equal(app.drawGraph(undefined), false);
+  app.manager.off('output', onOut);
+  app.manager.remove(id);
+});
+
 test('POST /api/report updates pane status; needs the token and a known pane', async () => {
   const { id } = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
   const hook = (hook_event_name, extra = {}) => report({ paneId: id, kind: 'hook', payload: { hook_event_name, session_id: 's1', ...extra } });

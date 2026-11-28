@@ -78,6 +78,7 @@ const cardActions = {
   open: (id) => openSession(id),
   flow: (id) => openFlow(id),
   resume: (s) => resumePane(s),
+  drawGraph: (s) => conn.send({ type: 'draw-graph', id: s.id }),
   forget: (s) => fetch(`/api/dormant?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' }),
 };
 

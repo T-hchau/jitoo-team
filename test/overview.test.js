@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LANES, actionsFor, filterByLane, pausedSession, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
+import { LANES, actionsFor, atPrompt, filterByLane, pausedSession, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
 
 const lane = (id) => LANES.find((l) => l.id === id);
 
@@ -161,6 +161,29 @@ test('actionsFor: each card offers only what fits its case', () => {
   assert.deepEqual(offered({ exited: true, resumable: false }), [], 'ended, conversation unknown');
   assert.deepEqual(offered({ state: { status: 'working' } }), [], 'running bots get no buttons');
   assert.deepEqual(offered(undefined), []);
+});
+
+test('atPrompt: idle, alive and no dialog open', () => {
+  assert.equal(atPrompt({ status: 'idle' }), true);
+  assert.equal(atPrompt({ status: 'idle', question: { from: 'reply' } }), true, 'a question in its reply: the prompt is free');
+  assert.equal(atPrompt({ status: 'idle', question: { from: 'tool' } }), false, 'keys would answer the dialog');
+  for (const status of ['starting', 'working', 'needs-input', 'ended', 'exited', undefined]) assert.equal(atPrompt({ status }), false, String(status));
+  assert.equal(atPrompt({ status: 'idle' }, true), false, 'process gone');
+  assert.equal(atPrompt(undefined), false);
+});
+
+test('Draw project graph: offered to an idle bot whose project has no graph yet', () => {
+  const offered = (s) => actionsFor(s).map((a) => a.id);
+  const idle = { state: { status: 'idle' }, charts: { feature: null, project: null } };
+  assert.deepEqual(offered(idle), ['graph']);
+  assert.deepEqual(offered({ ...idle, charts: undefined }), ['graph'], 'no charts known at all');
+  assert.deepEqual(offered({ ...idle, charts: { project: { nodes: [] } } }), [], 'the graph exists');
+  assert.deepEqual(offered({ ...idle, state: { status: 'working' } }), [], 'busy: ask once it is done');
+  assert.deepEqual(offered({ ...idle, state: { status: 'needs-input' } }), []);
+  assert.deepEqual(offered(pausedSession(entry)), ['resume', 'forget'], 'paused: resume it first');
+  const calls = [];
+  actionsFor(idle)[0].run({ drawGraph: (s) => calls.push(s) }, idle);
+  assert.deepEqual(calls, [idle]);
 });
 
 test('card actions call the matching handler with the session, and tolerate a missing one', () => {

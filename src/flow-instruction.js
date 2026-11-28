@@ -13,6 +13,21 @@ export function projectFile(cwd) {
   return join(cwd, '.claude-team', 'project.json');
 }
 
+/** How the project graph is written; shared by the instruction and the "draw it now" request. */
+const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a main part of the project (not a single file), listing that part's files:
+  { "feature": "Project", "nodes": [ { "id": "sessions", "label": "Launch a session", "files": ["src/sessions.js"] }, { "id": "cards", "label": "Overview cards", "files": ["public/overview.js"] } ], "edges": [ ["sessions", "cards"] ] }`;
+
+/**
+ * What the dashboard's "Draw project graph" button types into a bot's prompt. It carries the
+ * whole format, so a bot started before the instruction existed can follow it too.
+ */
+export function graphRequest(cwd) {
+  return `Please draw the project graph for the Claude Team dashboard: look around the project, then write ${projectFile(cwd)} (JSON only) with the project's main parts and how they feed each other.
+- Nodes are main parts in plain words (under 80 chars), "files" are paths relative to ${cwd}, edges are [from, to] node ids, at most 40 nodes.
+${PROJECT_FORMAT}
+Don't change any other file.`;
+}
+
 /** Instruction text for a pane started in `cwd` (absolute). */
 export function flowInstruction(cwd) {
   const dir = flowsDir(cwd);
@@ -31,6 +46,5 @@ When you design or build a feature, keep a flowchart of how that feature's logic
 # Project graph
 Also keep one graph of the project's main parts and how they feed each other: ${project}
 - If it is missing when you start a feature, create it from what you know of the project. When a feature adds or changes a part, update the file (keep the other parts; never replace it wholesale).
-- Same format as a feature chart, but each node is a main part of the project (not a single file), listing that part's files:
-  { "feature": "Project", "nodes": [ { "id": "sessions", "label": "Launch a session", "files": ["src/sessions.js"] }, { "id": "cards", "label": "Overview cards", "files": ["public/overview.js"] } ], "edges": [ ["sessions", "cards"] ] }`;
+${PROJECT_FORMAT}`;
 }

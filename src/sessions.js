@@ -139,6 +139,18 @@ export class SessionManager extends EventEmitter {
     return true;
   }
 
+  /**
+   * Type a prompt into the session and send it, as if pasted then Enter was pressed. The paste
+   * markers keep its newlines from sending early; Enter follows after a pause so the terminal
+   * app has taken in the paste first.
+   * @returns {boolean} false if the session is unknown or has exited
+   */
+  submit(id, text, enterDelayMs = 150) {
+    if (!this.write(id, `\x1b[200~${text}\x1b[201~`)) return false;
+    setTimeout(() => this.write(id, '\r'), enterDelayMs).unref?.();
+    return true;
+  }
+
   resize(id, cols, rows) {
     const s = this.#live(id);
     if (!s || !validSize(cols) || !validSize(rows)) return false;

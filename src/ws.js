@@ -4,6 +4,7 @@
 //                | {type:'status', id, state} | {type:'account', state} | {type:'dormant', list}
 //                | {type:'flows', cwd, list, project}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows} | {type:'redraw', id}
+//                | {type:'draw-graph', id}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
 
@@ -18,9 +19,10 @@ export function upgradeAllowed(headers, port) {
  * @param {import('node:http').Server} server
  * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore,
  *           getPort: () => number, dormant?: () => object[],
- *           flows?: () => {cwd: string, list: object[], project: object|null}[] }} deps
+ *           flows?: () => {cwd: string, list: object[], project: object|null}[],
+ *           drawGraph?: (id: string) => void }} deps
  */
-export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], flows = () => [] }) {
+export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], flows = () => [], drawGraph = () => {} }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
@@ -42,6 +44,8 @@ export function attachWebSocket(server, { manager, store, getPort, dormant = () 
     resize: (msg) => manager.resize(msg.id, msg.cols, msg.rows),
     // Sent when a session is shown: makes Claude repaint, so the view can't stay garbled.
     redraw: (msg) => manager.redraw(msg.id),
+    // The card's "Draw project graph" button: ask the bot to draw its project graph.
+    'draw-graph': (msg) => drawGraph(msg.id),
   };
 
   wss.on('connection', (ws) => {

@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { flowInstruction, flowsDir, projectFile } from '../src/flow-instruction.js';
+import { flowInstruction, flowsDir, graphRequest, projectFile } from '../src/flow-instruction.js';
+
+test('graphRequest names the file, carries the graph format and keeps other files untouched', () => {
+  const text = graphRequest('/Users/x/My Project');
+  assert.ok(text.includes('/Users/x/My Project/.claude-team/project.json'));
+  assert.ok(text.includes('relative to /Users/x/My Project'));
+  assert.match(text, /Don't change any other file/);
+  const [example] = text.split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l));
+  assert.equal(example.feature, 'Project', 'the same example as the instruction, valid JSON');
+  assert.ok(flowInstruction('/p').includes(text.split('\n').find((l) => l.trim().startsWith('{'))), 'one shared format');
+});
 import { claudeLauncher } from '../server.js';
 
 const ID = '12345678-90ab-cdef-1234-567890abcdef';

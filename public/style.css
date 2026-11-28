@@ -193,6 +193,8 @@ button.stat:disabled { cursor: default; }
 .card-action:hover { background: var(--raise); color: var(--text); }
 .card-resume { border-color: var(--idle); color: var(--idle); }
 .card-resume:hover { background: var(--idle); color: var(--ink); }
+.card-graph { border-style: dashed; border-color: var(--working); color: var(--working); }
+.card-graph:hover { background: var(--working); color: var(--ink); }
 .card-head { display: flex; align-items: center; gap: 12px; }
 .card-bot { width: 100px; height: 88px; flex: none; border-radius: 18px; background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--lane) 22%, var(--term)), var(--term) 75%); display: grid; place-items: center; overflow: visible; }
 .card-bot .bot { width: 104px; }

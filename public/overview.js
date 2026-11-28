@@ -11,6 +11,15 @@ const live = (s, exited) => !exited && s.status !== 'exited' && s.status !== 'en
 const asking = (s) => s.question?.from === 'tool' || (s.question?.from === 'reply' && s.status === 'idle');
 
 /**
+ * Is the bot waiting at its prompt, so typed text becomes a new message? Not while it works, and
+ * not while a permission prompt or question dialog would take the keys. Shared with the server.
+ */
+export const atPrompt = (state, exited = false) => {
+  const s = state ?? {};
+  return live(s, exited) && s.status === 'idle' && s.question?.from !== 'tool';
+};
+
+/**
  * Lanes, most urgent first. `match(state, exited)` says whether a session belongs in the lane
  * (lanes don't overlap). `pick` lists which state fields describe the session best in that
  * lane, in order of preference. Add a lane (or reorder) here; nothing else needs to change.
@@ -203,6 +212,7 @@ const PAUSED_SUMMARY = { verb: 'Paused.', text: 'Resume it to pick up the conver
  */
 const CARD_ACTIONS = [
   { id: 'resume', label: '↻ Resume', title: 'Start this conversation again', when: (s) => s.resumable, run: (a, s) => a.resume?.(s) },
+  { id: 'graph', label: 'Draw project graph', title: 'Ask this bot to draw the graph of its project’s main parts', when: (s) => !s.charts?.project && atPrompt(s.state, s.exited), run: (a, s) => a.drawGraph?.(s) },
   { id: 'forget', label: 'Forget', title: 'Remove this card (the conversation stays in Claude history)', when: (s) => s.paused, run: (a, s) => a.forget?.(s) },
 ];
 
