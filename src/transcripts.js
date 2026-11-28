@@ -149,12 +149,11 @@ function textOf(entry) {
   return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
-/**
- * Markdown → the first paragraph as one plain line, clipped at a word boundary.
- * Claude's replies usually open with the outcome, so this reads as "what it did".
- */
-export function briefOf(markdown, max = REPLY_CHARS) {
-  const paragraphs = String(markdown ?? '')
+const QUESTION_CHARS = 160;
+
+/** Markdown → its paragraphs as plain one-line text (code, tables and markup removed). */
+function paragraphsOf(markdown) {
+  return String(markdown ?? '')
     .replace(/```[\s\S]*?(```|$)/g, '\n\n') // code blocks
     .split(/\n\s*\n/)
     .map((p) => p.split('\n')
@@ -168,18 +167,35 @@ export function briefOf(markdown, max = REPLY_CHARS) {
       .replace(/\s+/g, ' ')
       .trim())
     .filter(Boolean);
-  const first = paragraphs[0];
-  if (!first) return null;
-  if (first.length <= max) return first;
-  const cut = first.slice(0, max - 1);
+}
+
+/** Text clipped to max chars at a word boundary; null for no text. */
+function clipWords(text, max) {
+  if (!text) return null;
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
   return `${cut.slice(0, cut.lastIndexOf(' ') > max / 2 ? cut.lastIndexOf(' ') : cut.length)}…`;
 }
 
 /**
- * Brief of Claude's latest reply: the last assistant message that said something (one API
+ * Markdown → the first paragraph as one plain line, clipped at a word boundary.
+ * Claude's replies usually open with the outcome, so this reads as "what it did".
+ */
+export function briefOf(markdown, max = REPLY_CHARS) {
+  return clipWords(paragraphsOf(markdown)[0], max);
+}
+
+/** The reply's last paragraph when it asks something (ends with "?"), clipped; otherwise null. */
+export function questionOf(markdown, max = QUESTION_CHARS) {
+  const last = paragraphsOf(markdown).at(-1);
+  return last?.endsWith('?') ? clipWords(last, max) : null;
+}
+
+/**
+ * Markdown of Claude's latest reply: the last assistant message that said something (one API
  * message can span several lines, one per content block, sharing its id). Null if none yet.
  */
-export function lastReply(text) {
+export function lastReplyText(text) {
   const entries = [];
   for (const line of String(text ?? '').split('\n')) {
     if (!line.trim()) continue;
@@ -194,17 +210,24 @@ export function lastReply(text) {
     if (e?.type !== 'assistant' || !textOf(e).trim()) continue;
     const id = e.message?.id;
     const parts = id === undefined ? [e] : entries.filter((x) => x?.type === 'assistant' && x.message?.id === id);
-    return briefOf(parts.map(textOf).join('\n'));
+    return parts.map(textOf).join('\n');
   }
   return null;
 }
 
-/** Token totals and a brief of the latest reply, from one read of the transcript; null if unreadable. */
+/** Brief of Claude's latest reply, or null if it hasn't said anything yet. */
+export const lastReply = (text) => briefOf(lastReplyText(text));
+
+/**
+ * Token totals, a brief of the latest reply and the question it ends with (or null), from one
+ * read of the transcript; null if unreadable.
+ */
 export async function transcriptDigest(path, projectsDir = PROJECTS_DIR) {
   if (!isTranscriptPath(path, projectsDir)) return null;
   try {
     const text = await readFile(path, 'utf8');
-    return { usage: sumUsage(text), reply: lastReply(text) };
+    const reply = lastReplyText(text);
+    return { usage: sumUsage(text), reply: briefOf(reply), question: questionOf(reply) };
   } catch {
     return null;
   }

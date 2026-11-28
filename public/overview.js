@@ -5,22 +5,29 @@ import { compact } from './widgets.js';
 import { botMarkup, hueFor } from './bot.js';
 import { chartCaption, flowSvg } from './flow.js';
 
+/** Is the session still running? A dead process or ended session is off duty. */
+const live = (s, exited) => !exited && s.status !== 'exited' && s.status !== 'ended';
+/** An open question: a tool asking now, or a finished reply that ends with a question. */
+const asking = (s) => s.question?.from === 'tool' || (s.question?.from === 'reply' && s.status === 'idle');
+
 /**
- * Lanes, most urgent first. `pick` lists which state fields describe the session best in that
+ * Lanes, most urgent first. `match(state, exited)` says whether a session belongs in the lane
+ * (lanes don't overlap). `pick` lists which state fields describe the session best in that
  * lane, in order of preference. Add a lane (or reorder) here; nothing else needs to change.
  */
 export const LANES = [
-  { id: 'needs', label: 'Needs you', pill: 'Needs you', statuses: ['needs-input'], verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'No bot is waiting on you.' },
-  { id: 'done', label: 'Your turn', pill: 'Done', statuses: ['idle'], verb: 'Finished', pick: ['reply', 'prompt', 'current'], empty: 'No bot has finished yet.' },
-  { id: 'working', label: 'Working', pill: 'Working', statuses: ['working', 'starting'], verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'No bot is busy right now.' },
-  { id: 'stopped', label: 'Off duty', pill: 'Off duty', statuses: ['exited', 'ended'], verb: 'Last asked', pick: ['reply', 'prompt'], empty: 'The whole crew is on shift.' },
+  { id: 'needs', label: 'Needs you', pill: 'Needs you', match: (s, x) => live(s, x) && s.status === 'needs-input', verb: 'Blocked on', pick: ['activity', 'current', 'prompt'], empty: 'No bot is waiting on you.' },
+  { id: 'questions', label: 'Questions', pill: 'Question', match: (s, x) => live(s, x) && s.status !== 'needs-input' && asking(s), verb: 'Asks:', pick: ['question', 'prompt'], empty: 'No bot has a question.' },
+  { id: 'done', label: 'Done', pill: 'Done', match: (s, x) => live(s, x) && s.status === 'idle' && !asking(s), verb: 'Finished', pick: ['reply', 'prompt', 'current'], empty: 'No bot has finished yet.' },
+  { id: 'working', label: 'Working', pill: 'Working', match: (s, x) => live(s, x) && (s.status === 'working' || s.status === 'starting') && !asking(s), verb: 'Working on', pick: ['current', 'activity', 'prompt'], empty: 'No bot is busy right now.' },
+  { id: 'stopped', label: 'Off duty', pill: 'Off duty', match: (s, x) => !live(s, x), verb: 'Last asked', pick: ['reply', 'prompt'], empty: 'The whole crew is on shift.' },
 ];
 const FALLBACK_LANE = LANES.find((l) => l.id === 'working');
 
-/** Which lane a session belongs in. A dead process is "stopped" whatever its last status. */
+/** Which lane a session belongs in. A dead process is off duty whatever its last status. */
 export function laneOf(state, exited = false) {
-  if (exited) return LANES.find((l) => l.id === 'stopped');
-  return LANES.find((l) => l.statuses.includes(state?.status)) ?? FALLBACK_LANE;
+  const s = state ?? {};
+  return LANES.find((l) => l.match(s, exited)) ?? FALLBACK_LANE;
 }
 
 const FIELDS = {
@@ -28,6 +35,7 @@ const FIELDS = {
   activity: (s) => s.activity,
   prompt: (s) => (s.lastPrompt ? `“${s.lastPrompt}”` : null),
   reply: (s) => s.lastReply,
+  question: (s) => s.question?.text,
 };
 /** Fields that read better with their own lead-in than with the lane's verb. */
 const FIELD_VERBS = { reply: 'Result:' };

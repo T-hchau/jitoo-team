@@ -30,13 +30,15 @@ const ARMS = {
 const PROPS = {
   laptop: '<g class="laptop"><path class="laptop-lid" d="M38 74 h44 v14 h-44z"/><path class="laptop-base" d="M32 88 h56 l-4 5 h-48z"/><path class="laptop-glow" d="M41 77 h38 v8 h-38z"/></g>',
   bubble: '<g class="bubble"><rect x="82" y="2" width="34" height="24" rx="10"/><path d="M88 25 l-6 8 l13 -8z"/><text x="99" y="20">!</text></g>',
-  zzz: '<g class="zzz"><text class="z1" x="86" y="26">z</text><text class="z2" x="95" y="16">z</text><text class="z3" x="104" y="8">z</text></g>',
+  ask: '<g class="bubble bubble-ask"><rect x="82" y="2" width="34" height="24" rx="10"/><path d="M88 25 l-6 8 l13 -8z"/><text x="99" y="20">?</text></g>',
+  zzz:'<g class="zzz"><text class="z1" x="86" y="26">z</text><text class="z2" x="95" y="16">z</text><text class="z3" x="104" y="8">z</text></g>',
   sparkle: '<g class="sparkle"><path d="M98 18 l2 -6 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2z"/></g>',
 };
 
 /** Pose per lane id (see LANES in overview.js). Add a lane's pose here. */
 export const POSES = {
   needs: { eyes: 'wide', mouth: 'oh', arms: 'up', props: ['bubble'] },
+  questions: { eyes: 'open', mouth: 'smile', arms: 'wave', props: ['ask'] },
   done: { eyes: 'happy', mouth: 'grin', arms: 'wave', props: ['sparkle'] },
   working: { eyes: 'open', mouth: 'flat', arms: 'typing', props: ['laptop'] },
   stopped: { eyes: 'shut', mouth: 'flat', arms: 'rest', props: ['zzz'] },

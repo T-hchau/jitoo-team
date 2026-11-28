@@ -5,7 +5,8 @@ import { LANES, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tok
 const lane = (id) => LANES.find((l) => l.id === id);
 
 test('statuses map to lanes, most urgent first', () => {
-  assert.deepEqual(LANES.map((l) => l.id), ['needs', 'done', 'working', 'stopped']);
+  assert.deepEqual(LANES.map((l) => l.id), ['needs', 'questions', 'done', 'working', 'stopped']);
+  assert.deepEqual(LANES.map((l) => l.label), ['Needs you', 'Questions', 'Done', 'Working', 'Off duty']);
   assert.equal(laneOf({ status: 'needs-input' }).id, 'needs');
   assert.equal(laneOf({ status: 'idle' }).id, 'done');
   assert.equal(laneOf({ status: 'working' }).id, 'working');
@@ -59,7 +60,35 @@ test('groupByLane keeps every lane in order, empty ones included', () => {
     { id: 'd', state: { status: 'idle' }, exited: true },
   ]);
   assert.deepEqual(groups.map((g) => [g.lane.id, g.items.map((s) => s.id)]),
-    [['needs', ['b']], ['done', []], ['working', ['a', 'c']], ['stopped', ['d']]]);
+    [['needs', ['b']], ['questions', []], ['done', []], ['working', ['a', 'c']], ['stopped', ['d']]]);
+});
+
+test('Questions lane: a tool question, or a reply question once the bot is idle', () => {
+  const tool = { text: 'Which db?', from: 'tool' };
+  const reply = { text: 'Ship it?', from: 'reply' };
+  assert.equal(laneOf({ status: 'working', question: tool }).id, 'questions', 'AskUserQuestion runs while "working"');
+  assert.equal(laneOf({ status: 'idle', question: tool }).id, 'questions');
+  assert.equal(laneOf({ status: 'idle', question: reply }).id, 'questions');
+  assert.equal(laneOf({ status: 'working', question: reply }).id, 'working', 'a reply question never moves a working bot');
+  assert.equal(laneOf({ status: 'starting', question: reply }).id, 'working');
+  assert.equal(laneOf({ status: 'needs-input', question: tool }).id, 'needs', 'a permission prompt wins');
+  assert.equal(laneOf({ status: 'idle', question: tool }, true).id, 'stopped', 'a dead process is off duty');
+  assert.equal(laneOf({ status: 'ended', question: tool }).id, 'stopped');
+  assert.equal(laneOf({ status: 'idle', question: { from: 'other' } }).id, 'done', 'unknown source is ignored');
+});
+
+test('every state lands in exactly one lane', () => {
+  const statuses = ['starting', 'working', 'idle', 'needs-input', 'ended', 'exited', 'mystery', undefined];
+  const questions = [undefined, { text: 'q', from: 'tool' }, { text: 'q', from: 'reply' }];
+  for (const status of statuses) for (const question of questions) for (const exited of [false, true]) {
+    const n = LANES.filter((l) => l.match({ status, question }, exited)).length;
+    assert.ok(n <= 1, `${status}/${question?.from}/${exited} matched ${n} lanes`);
+  }
+});
+
+test('a Questions card reads "Asks: <question>"', () => {
+  assert.deepEqual(summaryOf({ question: { text: 'Which db?', from: 'tool' }, lastPrompt: 'set up db' }, lane('questions')),
+    { verb: 'Asks:', text: 'Which db?' });
 });
 
 test('tokensOf reads the latest total', () => {

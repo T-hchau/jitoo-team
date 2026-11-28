@@ -20,6 +20,7 @@
   --idle: #5ee8b5;
   --attn: #ff6fa3;
   --off: #8e86bd;
+  --ask: #7cc4ff;
   --danger: #ff7a6b;
   --ink: #1d1940; /* text on candy-coloured fills */
   --radius-xl: 22px;
@@ -150,6 +151,7 @@ button, input { font: inherit; color: inherit; }
 
 /* Lane colours, used by tiles, bar segments, cards, bots and switcher dots. */
 .lane-needs { --lane: var(--attn); }
+.lane-questions { --lane: var(--ask); }
 .lane-done { --lane: var(--idle); }
 .lane-working { --lane: var(--working); }
 .lane-stopped { --lane: var(--off); }
@@ -246,6 +248,7 @@ button, input { font: inherit; color: inherit; }
 .bot .laptop-base { fill: #574e99; }
 .bot .laptop-glow { fill: var(--working); opacity: 0.35; }
 .bot .bubble rect, .bot .bubble path { fill: var(--attn); }
+.bot .bubble-ask rect, .bot .bubble-ask path { fill: var(--ask); }
 .bot .bubble text { fill: var(--ink); font: 900 18px var(--round); text-anchor: middle; }
 .bot .zzz text { fill: var(--off); font: 800 12px var(--round); }
 .bot .sparkle path { fill: var(--idle); }
@@ -263,6 +266,8 @@ button, input { font: inherit; color: inherit; }
 .bot-needs .bot-rig { animation: hop 0.9s cubic-bezier(.3, 0, .4, 1) infinite; }
 .bot-needs .bubble { transform-origin: 20% 100%; animation: pop 0.9s ease-in-out infinite; }
 .bot-needs .arm-up { transform-origin: 0% 100%; animation: flail 0.45s ease-in-out infinite alternate; }
+.bot-questions .arm-wave { transform-origin: 0% 100%; animation: wave 1.6s ease-in-out infinite; }
+.bot-questions .bubble { transform-origin: 20% 100%; animation: pop 1.6s ease-in-out infinite; }
 .bot-stopped .eyes { animation: none; }
 .bot-stopped .zzz text { animation: float 3s ease-in infinite; }
 .bot-stopped .zzz .z2 { animation-delay: 1s; }
