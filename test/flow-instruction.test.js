@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { flowInstruction, flowsDir } from '../src/flow-instruction.js';
+import { flowInstruction, flowsDir, projectFile } from '../src/flow-instruction.js';
 import { claudeLauncher } from '../server.js';
 
 const ID = '12345678-90ab-cdef-1234-567890abcdef';
@@ -19,11 +19,28 @@ test('instruction names the absolute flows folder, reuse rule and file format', 
   for (const key of ['"feature"', '"nodes"', '"id"', '"label"', '"files"', '"edges"']) assert.ok(text.includes(key), key);
 });
 
-test('the format example in the instruction is valid JSON with edges between its own nodes', () => {
-  const line = flowInstruction('/p').split('\n').find((l) => l.trim().startsWith('{'));
-  const flow = JSON.parse(line);
-  const ids = new Set(flow.nodes.map((n) => n.id));
-  for (const [from, to] of flow.edges) assert.ok(ids.has(from) && ids.has(to));
+const examples = (text) => text.split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l));
+
+test('both format examples (feature chart, project graph) are valid JSON with edges between their own nodes', () => {
+  const found = examples(flowInstruction('/p'));
+  assert.equal(found.length, 2);
+  for (const flow of found) {
+    const ids = new Set(flow.nodes.map((n) => n.id));
+    for (const [from, to] of flow.edges) assert.ok(ids.has(from) && ids.has(to));
+  }
+});
+
+test('projectFile is .claude-team/project.json inside the folder', () => {
+  assert.equal(projectFile('/a/b'), '/a/b/.claude-team/project.json');
+});
+
+test('instruction names the absolute project.json and asks each feature chart for a part', () => {
+  const text = flowInstruction('/Users/x/My Project');
+  assert.ok(text.includes('/Users/x/My Project/.claude-team/project.json'));
+  assert.match(text, /"part"/);
+  assert.match(text, /missing/, 'create the graph when it does not exist yet');
+  const [feature, project] = examples(text);
+  assert.ok(project.nodes.some((n) => n.id === feature.part), 'the feature example names a part of the project example');
 });
 
 test('claudeLauncher gives new and resumed panes their folder for the SessionStart hook', () => {

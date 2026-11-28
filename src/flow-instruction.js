@@ -8,9 +8,15 @@ export function flowsDir(cwd) {
   return join(cwd, '.claude-team', 'flows');
 }
 
+/** The project's one graph of its main parts, beside the feature charts. */
+export function projectFile(cwd) {
+  return join(cwd, '.claude-team', 'project.json');
+}
+
 /** Instruction text for a pane started in `cwd` (absolute). */
 export function flowInstruction(cwd) {
   const dir = flowsDir(cwd);
+  const project = projectFile(cwd);
   return `# Feature flowchart (Claude Team dashboard)
 When you design or build a feature, keep a flowchart of how that feature's logic flows. The dashboard draws it on your card and lights up the step you are working on.
 - Keep one file per feature: ${dir}/<feature-slug>.json
@@ -18,6 +24,13 @@ When you design or build a feature, keep a flowchart of how that feature's logic
 - Write or update the chart before editing the feature's code, and update it when the design changes.
 - Skip it for work that is not a feature (questions, reviews, one-line fixes).
 - Format (JSON only):
-  { "feature": "Add session", "nodes": [ { "id": "click", "label": "User clicks New", "files": ["public/app.js"] }, { "id": "api", "label": "POST /api/sessions", "files": ["src/http.js"] } ], "edges": [ ["click", "api"] ] }
-  Nodes are steps of the feature's logic in plain words (under 80 chars). "files" are the files that hold that step, relative to ${cwd}. Edges are [from, to] node ids. At most 40 nodes.`;
+  { "feature": "Add session", "part": "sessions", "nodes": [ { "id": "click", "label": "User clicks New", "files": ["public/app.js"] }, { "id": "api", "label": "POST /api/sessions", "files": ["src/http.js"] } ], "edges": [ ["click", "api"] ] }
+  Nodes are steps of the feature's logic in plain words (under 80 chars). "files" are the files that hold that step, relative to ${cwd}. Edges are [from, to] node ids. At most 40 nodes.
+  "part" is the id of the project graph node this feature belongs to.
+
+# Project graph
+Also keep one graph of the project's main parts and how they feed each other: ${project}
+- If it is missing when you start a feature, create it from what you know of the project. When a feature adds or changes a part, update the file (keep the other parts; never replace it wholesale).
+- Same format as a feature chart, but each node is a main part of the project (not a single file), listing that part's files:
+  { "feature": "Project", "nodes": [ { "id": "sessions", "label": "Launch a session", "files": ["src/sessions.js"] }, { "id": "cards", "label": "Overview cards", "files": ["public/overview.js"] } ], "edges": [ ["sessions", "cards"] ] }`;
 }
