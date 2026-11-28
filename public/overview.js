@@ -3,6 +3,7 @@
 // render* functions build DOM and are only called in the browser.
 import { compact } from './widgets.js';
 import { botMarkup, hueFor } from './bot.js';
+import { activeLabel, flowSvg } from './flow.js';
 
 /**
  * Lanes, most urgent first. `pick` lists which state fields describe the session best in that
@@ -127,7 +128,29 @@ function spark(values) {
   return wrap;
 }
 
-function card(session, onOpen) {
+/** The bot's feature chart as a small button; it opens the full view, not the session. */
+function miniFlow(session, onFlow) {
+  const link = session.flow;
+  const button = el('button', 'card-flow');
+  button.type = 'button';
+  button.title = 'Show the full feature flow';
+  const chart = el('span', 'card-flow-chart');
+  chart.innerHTML = flowSvg(link, { mini: true }); // all chart text is escaped by flowSvg
+  const caption = el('span', 'card-flow-caption');
+  caption.append(el('strong', '', link.flow.feature));
+  const step = activeLabel(link);
+  caption.append(el('span', '', step ? `on: ${step}` : 'mapping the flow'));
+  button.append(chart, caption);
+  // Inside a card that is itself a button: keep clicks and keys from opening the session.
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onFlow(session.id);
+  });
+  button.addEventListener('keydown', (e) => e.stopPropagation());
+  return button;
+}
+
+function card(session, onOpen, onFlow) {
   const { state } = session;
   const lane = laneOf(state, session.exited);
   const node = el('article', `card lane-${lane.id}`);
@@ -152,6 +175,7 @@ function card(session, onOpen) {
   title.append(el('h3', '', session.name), el('span', 'card-path', session.cwd.replace(/^\/Users\/[^/]+/, '~')), pill);
   head.append(bot, title);
   node.append(head);
+  if (session.flow && onFlow) node.append(miniFlow(session, onFlow));
 
   const summary = summaryOf(state, lane);
   const body = el('p', 'card-summary');
@@ -182,20 +206,28 @@ function card(session, onOpen) {
   return node;
 }
 
-/** One column per lane, cards inside. Keeps keyboard focus on the same card across re-renders. */
-export function renderCards(container, sessions, onOpen) {
-  const focusedId = container.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+/**
+ * One column per lane, cards inside. Keeps keyboard focus on the same card across re-renders.
+ * A session with a linked feature chart (`session.flow`) shows it; clicking it calls onFlow(id).
+ */
+export function renderCards(container, sessions, onOpen, onFlow) {
+  const active = container.contains(document.activeElement) ? document.activeElement : null;
+  const focusedId = active?.closest('[data-id]')?.dataset.id ?? null;
+  const onChart = !!active?.classList.contains('card-flow');
   container.replaceChildren(...groupByLane(sessions).map(({ lane, items }) => {
     const section = el('section', `lane lane-${lane.id}`);
     const h = el('h2', 'lane-title');
     h.append(el('span', '', lane.label), el('span', 'lane-count', String(items.length)));
     const list = el('div', 'lane-cards');
-    if (items.length) list.append(...items.map((s) => card(s, onOpen)));
+    if (items.length) list.append(...items.map((s) => card(s, onOpen, onFlow)));
     else list.append(el('p', 'lane-empty', lane.empty));
     section.append(h, list);
     return section;
   }));
-  if (focusedId) container.querySelector(`[data-id="${CSS.escape(focusedId)}"]`)?.focus();
+  if (focusedId) {
+    const cardEl = container.querySelector(`[data-id="${CSS.escape(focusedId)}"]`);
+    (onChart ? cardEl?.querySelector('.card-flow') ?? cardEl : cardEl)?.focus();
+  }
   tickDurations(container);
 }
 

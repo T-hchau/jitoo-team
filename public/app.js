@@ -7,6 +7,7 @@ import { setupZoom, termFontSize } from './zoom.js';
 import { renderMap } from './map.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
+import { activeLabel, flowSvg, linkFlow } from './flow.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -28,11 +29,19 @@ const historyToggle = document.getElementById('history-toggle');
 const browseBtn = document.getElementById('browse');
 const recentList = document.getElementById('recent-projects');
 const attentionBtn = document.getElementById('attention');
+const flowView = document.getElementById('flow-view');
+const flowViewTitle = document.getElementById('flow-view-title');
+const flowViewSub = document.getElementById('flow-view-sub');
+const flowViewChart = document.getElementById('flow-view-chart');
 
 const panes = new Map();
 let socket;
 let termFont = termFontSize(1);
 let connections = [];
+/** Feature charts per session folder, as sent by the server. */
+const flowsByCwd = new Map();
+/** Id of the session whose chart is open full size, or null. */
+let flowViewId = null;
 
 const conn = {
   send(msg) {
@@ -43,13 +52,17 @@ const conn = {
 /** Id of the session shown 1:1, or null while the overview is shown. */
 let openId = null;
 
-const sessions = () => [...panes.values()].map((p) => ({ id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited }));
+const sessions = () => [...panes.values()].map((p) => ({
+  id: p.id, name: p.name, cwd: p.cwd, state: p.state, exited: !!p.exited,
+  flow: linkFlow(p.state?.touchedFiles, flowsByCwd.get(p.cwd)),
+}));
 
 /** Redraw everything derived from session state: cards, stats, switcher, attention. */
 function render() {
   const list = sessions();
   renderSummary(summaryEl, list);
-  renderCards(cardsEl, list, openSession);
+  renderCards(cardsEl, list, openSession, openFlow);
+  renderFlowView(list);
   renderSwitcher(switcherEl, list, openId, openSession);
   renderMap(mapEl, connections, list, openSession);
   mapEl.hidden = list.length === 0 && connections.length === 0;
@@ -80,6 +93,35 @@ function showOverview() {
   overviewEl.hidden = false;
   if (was) cardsEl.querySelector(`[data-id="${CSS.escape(was)}"]`)?.focus();
 }
+
+/** Open a bot's feature chart full size; it follows the bot live until closed. */
+function openFlow(id) {
+  flowViewId = id;
+  renderFlowView(sessions());
+  if (flowViewId && !flowView.open) flowView.showModal();
+}
+
+function renderFlowView(list) {
+  if (flowViewId === null) return;
+  const session = list.find((s) => s.id === flowViewId);
+  if (!session?.flow) {
+    flowView.close();
+    return;
+  }
+  const step = activeLabel(session.flow);
+  flowViewTitle.textContent = session.flow.flow.feature;
+  flowViewSub.textContent = step ? `${session.name} is working on: ${step}` : `${session.name} is mapping the flow`;
+  const markup = flowSvg(session.flow, { cwd: session.cwd }); // chart text is escaped by flowSvg
+  if (flowViewChart.dataset.markup !== markup) {
+    flowViewChart.innerHTML = markup;
+    flowViewChart.dataset.markup = markup;
+  }
+}
+
+flowView.addEventListener('close', () => { flowViewId = null; });
+// The dialog box itself has no padding, so a click whose target is the dialog hit the backdrop.
+flowView.addEventListener('click', (e) => { if (e.target === flowView) flowView.close(); });
+document.getElementById('flow-view-close').addEventListener('click', () => flowView.close());
 
 /** Start (or resume) a session. Returns an error message, or null on success. */
 async function startSession(body) {
@@ -251,6 +293,10 @@ const onMessage = {
   dormant: ({ list }) => renderDormant(list),
   connections: ({ list }) => {
     connections = list;
+    render();
+  },
+  flows: ({ cwd, list }) => {
+    flowsByCwd.set(cwd, list);
     render();
   },
 };

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { flowSource, TOUCHED_MAX, touchedFile } from '../src/status/sources/flow.js';
-import { linkFlow } from '../public/flow.js';
+import { activeLabel, escapeXml, flowSvg, layoutFlow, linkFlow, wrapLabel } from '../public/flow.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
 const pre = (tool_name, tool_input, cwd = '/proj') => hook('PreToolUse', { tool_name, tool_input, cwd });
@@ -97,4 +97,93 @@ test('linkFlow: a file in two charts picks the first chart, and its first node',
   assert.equal(link.flow, feat);
   assert.equal(link.activeId, 'api', 'first node that lists the file');
   assert.deepEqual(link.visited, ['api'], 'only the first owner counts as visited');
+});
+
+const ids = (...list) => list.map((id) => ({ id, label: id, files: [] }));
+const cols = (layout) => Object.fromEntries(Object.entries(layout.place).map(([id, p]) => [id, p.col]));
+
+test('layoutFlow: a chain goes left to right', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['b', 'c']]);
+  assert.deepEqual(cols(layout), { a: 0, b: 1, c: 2 });
+  assert.equal(layout.columns, 3);
+  assert.equal(layout.rows, 1);
+});
+
+test('layoutFlow: branches stack in rows and a join sits after its furthest input', () => {
+  // a → b → d, a → c → e → d: d goes after e (longest path), b and c share column 1.
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd', 'e'), [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'e'], ['e', 'd']]);
+  assert.deepEqual(cols(layout), { a: 0, b: 1, c: 1, e: 2, d: 3 });
+  assert.deepEqual([layout.place.b.row, layout.place.c.row], [0, 1], 'file order within a column');
+  assert.equal(layout.rows, 2);
+});
+
+test('layoutFlow: a cycle does not loop forever or push nodes away', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['b', 'c'], ['c', 'a'], ['b', 'b']]);
+  assert.deepEqual(cols(layout), { a: 0, b: 1, c: 2 });
+});
+
+test('layoutFlow: single node, unconnected nodes, unknown edge ends', () => {
+  assert.deepEqual(layoutFlow(ids('a'), []), { columns: 1, rows: 1, place: { a: { col: 0, row: 0 } } });
+  const loose = layoutFlow(ids('a', 'b'), [['a', 'zzz']]);
+  assert.deepEqual(cols(loose), { a: 0, b: 0 });
+  assert.equal(loose.rows, 2);
+});
+
+test('wrapLabel wraps on words, cuts long words and ends a cut label with …', () => {
+  assert.deepEqual(wrapLabel('User clicks New'), ['User clicks New']);
+  assert.deepEqual(wrapLabel('one two three four', 9), ['one two', 'three', 'four']);
+  assert.deepEqual(wrapLabel('a'.repeat(30), 10), [`${'a'.repeat(9)}…`]);
+  const cut = wrapLabel('w1 w2 w3 w4 w5 w6 w7 w8', 5, 2);
+  assert.equal(cut.length, 2);
+  assert.ok(cut[1].endsWith('…'));
+  assert.deepEqual(wrapLabel(''), []);
+});
+
+test('escapeXml escapes markup characters', () => {
+  assert.equal(escapeXml(`<img src=x onerror="a('b')">&`), '&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;');
+});
+
+const chart = {
+  path: '/proj/.claude-team/flows/f.json',
+  feature: 'F',
+  nodes: [
+    { id: 'a', label: 'Start <here>', files: ['/proj/src/a.js', '/elsewhere/b.js'] },
+    { id: 'b', label: 'Then', files: [] },
+    { id: 'c', label: 'End', files: [] },
+  ],
+  edges: [['a', 'b'], ['b', 'c']],
+};
+const link = { flow: chart, activeId: 'b', visited: ['a', 'b'] };
+
+test('flowSvg mini: one dot per node marked by state, plain lines, no labels', () => {
+  const svg = flowSvg(link, { mini: true });
+  assert.match(svg, /class="flow-svg mini"/);
+  assert.equal((svg.match(/<circle /g) ?? []).length, 3);
+  assert.match(svg, /class="flow-node visited"/);
+  assert.match(svg, /class="flow-node active"/);
+  assert.match(svg, /class="flow-node todo"/);
+  assert.equal((svg.match(/<path class="flow-edge/g) ?? []).length, 2);
+  assert.match(svg, /flow-edge lit/, 'the edge between visited nodes is lit');
+  assert.ok(!svg.includes('marker-end') && !svg.includes('Start'), 'no arrows or text on the card');
+});
+
+test('flowSvg full: labelled boxes with arrows, escaped text and files relative to the folder', () => {
+  const svg = flowSvg(link, { cwd: '/proj' });
+  assert.match(svg, /class="flow-svg full"/);
+  assert.equal((svg.match(/<rect /g) ?? []).length, 3);
+  assert.equal((svg.match(/marker-end="url\(#flow-arrow\)"/g) ?? []).length, 2);
+  assert.ok(svg.includes('Start &lt;here&gt;'));
+  assert.ok(!svg.includes('<here>'), 'labels never reach the markup unescaped');
+  assert.ok(svg.includes('<title>Start &lt;here&gt;\nsrc/a.js\n/elsewhere/b.js</title>'));
+});
+
+test('flowSvg sizes the drawing to the layout', () => {
+  const one = flowSvg({ flow: { ...chart, nodes: chart.nodes.slice(0, 1), edges: [] }, activeId: null, visited: [] });
+  assert.match(one, /viewBox="0 0 192 86"/, 'one box plus padding');
+  assert.match(flowSvg(link), /viewBox="0 0 592 86"/, 'three columns');
+});
+
+test('activeLabel names the current step, or null before the bot is on one', () => {
+  assert.equal(activeLabel(link), 'Then');
+  assert.equal(activeLabel({ ...link, activeId: null }), null);
 });

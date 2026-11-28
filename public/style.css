@@ -300,6 +300,52 @@ button, input { font: inherit; color: inherit; }
 .map-hint p { margin: 0 0 8px; }
 .map-hint pre { margin: 0; padding: 12px 14px; background: var(--term); border-radius: var(--radius-sm); font: 0.9em/1.5 var(--mono); color: var(--text); overflow-x: auto; }
 
+/* ── Feature flowcharts: what each bot is building, and where it is ── */
+.flow-svg { display: block; overflow: visible; }
+.flow-edge { fill: none; stroke: var(--line); stroke-width: 2; }
+.flow-edge.lit { stroke: color-mix(in srgb, var(--idle) 70%, var(--line)); }
+.flow-svg marker path { fill: var(--line); }
+.flow-node.todo { fill: var(--term); stroke: var(--faint); stroke-width: 1.5; }
+.flow-node.visited { fill: var(--idle); stroke: var(--idle); }
+.flow-node.active { fill: var(--working); stroke: var(--working); animation: flow-glow 1.4s ease-in-out infinite; }
+@keyframes flow-glow { 50% { filter: drop-shadow(0 0 5px var(--working)); opacity: 0.85; } }
+
+.card-flow {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; text-align: left;
+  background: var(--term); border: 2px solid var(--line-soft); border-radius: var(--radius-sm);
+  color: var(--text); font: inherit; cursor: zoom-in;
+}
+.card-flow:hover, .card-flow:focus-visible { border-color: var(--working); outline: none; }
+.card-flow-chart { flex: none; max-width: 55%; overflow: hidden; }
+.card-flow-chart .flow-svg { max-width: 100%; height: auto; max-height: 46px; }
+.card-flow-chart .flow-edge { stroke-width: 1.5; }
+.card-flow-caption { min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 0.85em; }
+.card-flow-caption strong, .card-flow-caption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-flow-caption span { color: var(--working); font-weight: 600; }
+
+.flow-view {
+  padding: 0; max-width: min(1100px, 94vw); max-height: 88vh; color: var(--text);
+  background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius-xl);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+}
+.flow-view::backdrop { background: rgb(10 8 30 / 0.65); backdrop-filter: blur(3px); }
+.flow-view-body { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 14px; max-height: 88vh; box-sizing: border-box; }
+.flow-view-head { display: flex; align-items: flex-start; gap: 16px; }
+.flow-view-head h2 { margin: 0; font-size: 1.3em; font-weight: 800; }
+.flow-view-head .btn { margin-left: auto; font-size: 1.2em; line-height: 1; }
+.flow-view-sub { margin: 4px 0 0; color: var(--working); font-weight: 700; }
+.flow-view-chart { min-height: 0; overflow: auto; padding: 8px; background: var(--term); border-radius: var(--radius-lg); }
+.flow-view-chart .flow-node text { fill: var(--text); font: 700 calc(12px * var(--zoom, 1)) var(--round); text-anchor: middle; stroke: none; }
+.flow-view-chart .flow-node.active text, .flow-view-chart .flow-node.visited text { fill: var(--ink); }
+.flow-view-chart .flow-node { cursor: help; }
+.flow-view-chart .flow-node.todo rect { stroke-dasharray: 4 3; }
+.flow-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--muted); font-size: 0.9em; font-weight: 600; }
+.flow-legend .key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; }
+.flow-legend .key.active::before { background: var(--working); }
+.flow-legend .key.visited::before { background: var(--idle); }
+.flow-legend .key.todo::before { border: 1.5px solid var(--faint); background: var(--term); }
+.flow-hint { margin-left: auto; color: var(--faint); }
+
 /* ── 1:1 view ──────────────────────────────────────────── */
 .focus { display: flex; flex-direction: column; }
 .focus-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 2px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 85%, black); }
