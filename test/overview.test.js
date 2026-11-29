@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LANES, actionsFor, atPrompt, filterByLane, pausedSession, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
+import { CELEBRATE_MS, LANES, actionsFor, atPrompt, justFinished, filterByLane, pausedSession, formatDuration, groupByLane, laneOf, sparkPoints, summaryOf, tokensOf } from '../public/overview.js';
 
 const lane = (id) => LANES.find((l) => l.id === id);
 
@@ -193,4 +193,22 @@ test('card actions call the matching handler with the session, and tolerate a mi
   for (const a of actionsFor(s)) a.run(handlers, s);
   assert.deepEqual(calls, [['resume', 'p9'], ['forget', 'p9']]);
   for (const a of actionsFor(s)) assert.doesNotThrow(() => a.run({}, s));
+});
+
+test('justFinished: a bot celebrates for a few seconds after it lands in Done', () => {
+  const done = { status: 'idle', statusSince: 10_000 };
+  assert.equal(justFinished(done, 10_000), true, 'the moment it finishes');
+  assert.equal(justFinished(done, 10_000 + CELEBRATE_MS - 1), true, 'just inside the window');
+  assert.equal(justFinished(done, 10_000 + CELEBRATE_MS), false, 'the window has passed');
+  assert.equal(justFinished(done, 9_000), false, 'a clock behind statusSince is not a finish');
+});
+
+test('justFinished: only the Done lane, and only with a known statusSince', () => {
+  const now = 10_500;
+  assert.equal(justFinished({ status: 'working', statusSince: 10_000 }, now), false);
+  assert.equal(justFinished({ status: 'needs-input', statusSince: 10_000 }, now), false);
+  assert.equal(justFinished({ status: 'idle', statusSince: 10_000, question: { text: 'OK?', from: 'reply' } }, now), false, 'a question is not done');
+  assert.equal(justFinished({ status: 'idle', statusSince: 10_000 }, now, true), false, 'a dead process is off duty');
+  assert.equal(justFinished({ status: 'idle' }, now), false, 'no statusSince');
+  assert.equal(justFinished(undefined, now), false);
 });

@@ -23,15 +23,16 @@ export class StatusStore extends EventEmitter {
     return this.#panes.get(paneId) ?? INITIAL_PANE;
   }
 
-  /** Apply an event. Returns false if no source handled it. */
-  apply(evt) {
-    const handlers = this.#sources.filter((s) => s.match(evt));
+  /** Apply an event. Returns false if no source handled it. Sources see it stamped with `at` (the store's clock). */
+  apply(event) {
+    const handlers = this.#sources.filter((s) => s.match(event));
     if (handlers.length === 0) return false;
+    const evt = { ...event, at: this.#now() };
     const before = this.pane(evt.paneId);
     const accountBefore = JSON.stringify(this.account);
     let state = before;
     for (const source of handlers) state = source.apply(state, evt, this.account) ?? state;
-    if (state.status !== before.status) state = { ...state, statusSince: this.#now() };
+    if (state.status !== before.status) state = { ...state, statusSince: evt.at };
     if (state !== before) {
       this.#panes.set(evt.paneId, state);
       this.emit('pane', evt.paneId, state);

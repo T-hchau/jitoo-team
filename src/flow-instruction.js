@@ -14,8 +14,11 @@ export function projectFile(cwd) {
 }
 
 /** How the project graph is written; shared by the instruction and the "draw it now" request. */
-const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a main part of the project (not a single file), listing that part's files:
-  { "feature": "Project", "nodes": [ { "id": "sessions", "label": "Launch a session", "files": ["src/sessions.js"] }, { "id": "cards", "label": "Overview cards", "files": ["public/overview.js"] } ], "edges": [ ["sessions", "cards"] ] }`;
+const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a main part of the project (not a single file), listing that part's files, with "about": one line (under 120 chars) on what the part does for the user:
+  { "feature": "Project", "nodes": [ { "id": "sessions", "label": "Launch a session", "about": "Starts and resumes Claude bots in their folders", "files": ["src/sessions.js"] }, { "id": "cards", "label": "Overview cards", "about": "One card per bot: status, chart, actions", "files": ["public/overview.js"] } ], "edges": [ ["sessions", "cards", "each bot's name, folder and state"] ] }
+- Give every edge a third item: its role, what goes across it (under 60 chars). The dashboard shows it on the line when you point at a part.
+- Graph the parts that run. Leave out tests, docs and config: they link to everything and hide the design.
+- Draw the real dependencies. The dashboard flags loops, hubs (parts linked to 5 or more others) and crossing lines as design problems, so don't hide them.`;
 
 /**
  * What the dashboard's "Draw project graph" button types into a bot's prompt. It carries the
@@ -23,7 +26,7 @@ const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a mai
  */
 export function graphRequest(cwd) {
   return `Please draw the project graph for the Claude Team dashboard: look around the project, then write ${projectFile(cwd)} (JSON only) with the project's main parts and how they feed each other.
-- Nodes are main parts in plain words (under 80 chars), "files" are paths relative to ${cwd}, edges are [from, to] node ids, at most 40 nodes.
+- Nodes are main parts in plain words (under 80 chars), "files" are paths relative to ${cwd}, edges are [from, to, role] (node ids, then what goes across), at most 40 nodes.
 ${PROJECT_FORMAT}
 Don't change any other file.`;
 }
@@ -39,8 +42,8 @@ When you design or build a feature, keep a flowchart of how that feature's logic
 - Write or update the chart before editing the feature's code, and update it when the design changes.
 - Skip it for work that is not a feature (questions, reviews, one-line fixes).
 - Format (JSON only):
-  { "feature": "Add session", "part": "sessions", "nodes": [ { "id": "click", "label": "User clicks New", "files": ["public/app.js"] }, { "id": "api", "label": "POST /api/sessions", "files": ["src/http.js"] } ], "edges": [ ["click", "api"] ] }
-  Nodes are steps of the feature's logic in plain words (under 80 chars). "files" are the files that hold that step, relative to ${cwd}. Edges are [from, to] node ids. At most 40 nodes.
+  { "feature": "Add session", "part": "sessions", "nodes": [ { "id": "click", "label": "User clicks New", "files": ["public/app.js"] }, { "id": "api", "label": "POST /api/sessions", "files": ["src/http.js"] } ], "edges": [ ["click", "api", "the folder to open"] ] }
+  Nodes are steps of the feature's logic in plain words (under 80 chars). "files" are the files that hold that step, relative to ${cwd}. Edges are [from, to, role]: node ids, then what goes from one step to the next (under 60 chars). At most 40 nodes.
   "part" is the id of the project graph node this feature belongs to.
 
 # Project graph

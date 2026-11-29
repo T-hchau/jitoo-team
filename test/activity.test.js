@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { hooksSource } from '../src/status/sources/hooks.js';
-import { activitySource, applyTaskTool, describeTool, summarizeTasks } from '../src/status/sources/activity.js';
+import { RECENT_MAX, activitySource, applyTaskTool, describeTool, summarizeTasks } from '../src/status/sources/activity.js';
 import { TOKEN_HISTORY_MAX, tokensSource, totalTokens } from '../src/status/sources/tokens.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
@@ -117,4 +117,62 @@ test('token history records each new total, capped', () => {
   assert.equal(store.pane('p').tokenHistory.at(-1), 200);
   assert.equal(totalTokens({ input: 1, cacheRead: 2, cacheCreation: 3, output: 4 }), 10);
   assert.equal(totalTokens(undefined), 0);
+});
+
+/** A store whose clock reads `clock.t`, so tests set each event's time. */
+const timedStore = (sources) => {
+  const clock = { t: 1000 };
+  return { clock, store: new StatusStore(sources, { now: () => clock.t }) };
+};
+
+test('the store stamps each event with its own clock before the sources see it', () => {
+  const seen = [];
+  const { clock, store } = timedStore([{ match: () => true, apply: (pane, evt) => (seen.push(evt.at), pane) }]);
+  clock.t = 42;
+  store.apply({ ...hook('Stop'), at: 7 });
+  assert.deepEqual(seen, [42], 'an incoming at is replaced by the clock');
+  clock.t = 50;
+  store.apply(hook('Stop'));
+  assert.deepEqual(seen, [42, 50]);
+});
+
+test('recent: the last tool calls, newest first, each with its time', () => {
+  const { clock, store } = timedStore([hooksSource, activitySource]);
+  store.apply(pre('Read', { file_path: '/a/one.js' }));
+  clock.t = 2000;
+  store.apply(pre('Edit', { file_path: '/a/two.js' }));
+  assert.deepEqual(store.pane('p').recent, [{ text: 'Editing two.js', at: 2000 }, { text: 'Reading one.js', at: 1000 }]);
+});
+
+test('recent caps at RECENT_MAX, dropping the oldest', () => {
+  const { clock, store } = timedStore([hooksSource, activitySource]);
+  for (let i = 1; i <= RECENT_MAX + 2; i++) {
+    clock.t = i;
+    store.apply(pre('Read', { file_path: `/a/f${i}.js` }));
+  }
+  const recent = store.pane('p').recent;
+  assert.equal(recent.length, RECENT_MAX);
+  assert.equal(recent[0].text, `Reading f${RECENT_MAX + 2}.js`);
+  assert.equal(recent.at(-1).text, 'Reading f3.js');
+});
+
+test('recent: a repeat of the newest line only moves its time; an older repeat comes back to the top', () => {
+  const { clock, store } = timedStore([hooksSource, activitySource]);
+  store.apply(pre('Bash', { description: 'Run the tests' }));
+  clock.t = 1500;
+  store.apply(pre('Bash', { description: 'Run the tests' }));
+  assert.deepEqual(store.pane('p').recent, [{ text: 'Run the tests', at: 1500 }]);
+  clock.t = 1600;
+  store.apply(pre('Read', { file_path: '/a/x.js' }));
+  clock.t = 1700;
+  store.apply(pre('Bash', { description: 'Run the tests' }));
+  assert.deepEqual(store.pane('p').recent.map((r) => r.text), ['Run the tests', 'Reading x.js', 'Run the tests']);
+});
+
+test('recent ignores events that are not tool calls, and survives SessionStart', () => {
+  const { store } = timedStore([hooksSource, activitySource]);
+  store.apply(pre('Read', { file_path: '/a/x.js' }));
+  for (const evt of [hook('UserPromptSubmit', { prompt: 'hi' }), post('Read', {}), hook('Stop'), hook('PreToolUse', {}), hook('SessionStart')]) store.apply(evt);
+  assert.deepEqual(store.pane('p').recent, [{ text: 'Reading x.js', at: 1000 }]);
+  assert.equal(store.pane('p').activity, undefined, 'SessionStart still clears the current activity');
 });

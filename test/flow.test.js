@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { flowSource, TOUCHED_MAX, touchedFile } from '../src/status/sources/flow.js';
-import { activeLabel, chartCaption, chartFor, chartTabs, escapeXml, flowSvg, layoutFlow, linkFlow, linkProject, wrapLabel } from '../public/flow.js';
+import { CHART_ZOOM, HUB_LINKS, activeLabel, chartCaption, clampChartZoom, crossingPairs, designNotes, stepChartZoom, chartFor, chartTabs, escapeXml, flowingEdges, flowSvg, isWorking, layoutFlow, linkFlow, linkProject, nodeCard, edgeRole, wrapLabel } from '../public/flow.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
 const pre = (tool_name, tool_input, cwd = '/proj') => hook('PreToolUse', { tool_name, tool_input, cwd });
@@ -197,7 +197,7 @@ test('layoutFlow: a cycle does not loop forever or push nodes away', () => {
 });
 
 test('layoutFlow: single node, unconnected nodes, unknown edge ends', () => {
-  assert.deepEqual(layoutFlow(ids('a'), []), { columns: 1, rows: 1, place: { a: { col: 0, row: 0 } } });
+  assert.deepEqual(layoutFlow(ids('a'), []), { columns: 1, rows: 1, place: { a: { col: 0, row: 0 } }, links: [], twoWay: new Set(), via: {}, loops: [], crossed: [], crossings: 0 });
   const loose = layoutFlow(ids('a', 'b'), [['a', 'zzz']]);
   assert.deepEqual(cols(loose), { a: 0, b: 0 });
   assert.equal(loose.rows, 2);
@@ -241,14 +241,16 @@ test('flowSvg mini: one dot per node marked by state, plain lines, no labels', (
   assert.ok(!svg.includes('marker-end') && !svg.includes('Start'), 'no arrows or text on the card');
 });
 
-test('flowSvg full: labelled boxes with arrows, escaped text and files relative to the folder', () => {
-  const svg = flowSvg(link, { cwd: '/proj' });
+test('flowSvg full: focusable labelled boxes with arrows and escaped text, no browser tooltip', () => {
+  const svg = flowSvg(link);
   assert.match(svg, /class="flow-svg full"/);
   assert.equal((svg.match(/<rect /g) ?? []).length, 3);
   assert.equal((svg.match(/marker-end="url\(#flow-arrow\)"/g) ?? []).length, 2);
   assert.ok(svg.includes('Start &lt;here&gt;'));
   assert.ok(!svg.includes('<here>'), 'labels never reach the markup unescaped');
-  assert.ok(svg.includes('<title>Start &lt;here&gt;\nsrc/a.js\n/elsewhere/b.js</title>'));
+  assert.ok(!svg.includes('<title>'), 'the page shows its own card instead');
+  assert.match(svg, /<g class="flow-node visited" data-id="a" tabindex="0" role="button" aria-label="Start &lt;here&gt;, visited">/);
+  assert.ok(!svg.includes('hue-'), 'feature charts are not coloured per node');
 });
 
 test('flowSvg sizes the drawing to the layout', () => {
@@ -260,4 +262,242 @@ test('flowSvg sizes the drawing to the layout', () => {
 test('activeLabel names the current step, or null before the bot is on one', () => {
   assert.equal(activeLabel(link), 'Then');
   assert.equal(activeLabel({ ...link, activeId: null }), null);
+});
+
+test('flowingEdges: the edges into the active step, only while the bot works', () => {
+  const fan = {
+    flow: { nodes: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id, files: [] })), edges: [['a', 'c'], ['b', 'c'], ['c', 'd']] },
+    visited: [],
+  };
+  assert.deepEqual(flowingEdges({ ...fan, activeId: 'c' }, true), [['a', 'c'], ['b', 'c']], 'several incoming edges');
+  assert.deepEqual(flowingEdges({ ...fan, activeId: 'd' }, true), [['c', 'd']], 'one incoming edge');
+  assert.deepEqual(flowingEdges({ ...fan, activeId: 'a' }, true), [], 'a first step has nothing flowing in');
+  assert.deepEqual(flowingEdges({ ...fan, activeId: null }, true), [], 'no active step');
+  assert.deepEqual(flowingEdges({ ...fan, activeId: 'c' }, false), [], 'an idle bot is still');
+});
+
+test('isWorking: the statuses during which charts move', () => {
+  for (const s of ['working', 'starting', 'needs-input']) assert.equal(isWorking(s), true, s);
+  for (const s of ['idle', 'exited', 'ended', 'stopped', undefined]) assert.equal(isWorking(s), false, String(s));
+});
+
+test('flowSvg live: a flowing path over each edge into the active step, in phase with the clock', () => {
+  const svg = flowSvg(link, { live: true, phase: 1234 });
+  assert.equal((svg.match(/<path class="flowing"/g) ?? []).length, 1, 'only the edge into b');
+  assert.match(svg, /<path class="flowing" d="[^"]+" style="animation-duration:900ms;animation-delay:-334ms"\/>/);
+  assert.equal((svg.match(/<path class="flow-edge/g) ?? []).length, 2, 'the edges themselves stay');
+  assert.ok(!flowSvg(link).includes('flowing'), 'still by default');
+  assert.ok(!flowSvg(link, { live: false, phase: 5 }).includes('flowing'));
+  assert.equal((flowSvg(link, { mini: true, live: true }).match(/class="flowing"/g) ?? []).length, 1, 'mini charts flow too');
+});
+
+test('stepChartZoom: 10% a click, from fit (1) to the closest view (4)', () => {
+  assert.equal(stepChartZoom(1, 1), 1.1);
+  assert.equal(stepChartZoom(1.1, 1), 1.2);
+  assert.equal(stepChartZoom(1.2, -1), 1.1);
+  assert.equal(stepChartZoom(1, -1), 1, 'fit is as far out as it goes');
+  assert.equal(stepChartZoom(CHART_ZOOM.max, 1), CHART_ZOOM.max, 'the closest view is as far in as it goes');
+  let z = 1;
+  for (let i = 0; i < 7; i++) z = stepChartZoom(z, 1);
+  assert.equal(z, 1.7, 'repeated clicks stay on round numbers');
+});
+
+test('stepChartZoom: from between steps (after a pinch), a click lands on the next round step', () => {
+  assert.equal(stepChartZoom(1.73, 1), 1.8);
+  assert.equal(stepChartZoom(1.73, -1), 1.7);
+  assert.equal(stepChartZoom(99, -1), 3.9, 'an out-of-range zoom is clamped first');
+});
+
+test('clampChartZoom: keeps a zoom between fit and the closest view', () => {
+  assert.equal(clampChartZoom(2.5), 2.5);
+  assert.equal(clampChartZoom(0.3), 1);
+  assert.equal(clampChartZoom(50), CHART_ZOOM.max);
+  assert.equal(clampChartZoom(NaN), 1);
+  assert.equal(clampChartZoom(undefined), 1);
+});
+
+// ── Phase 8: layout without crossings, colours, the design check and the node card ──
+
+const graph = (nodes, edges) => ({ nodes: ids(...nodes), edges });
+
+test('layoutFlow: reorders a column to undo a crossing the file order makes', () => {
+  // File order puts c above d, but a (top) feeds d and b (bottom) feeds c.
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd'), [['a', 'd'], ['b', 'c']]);
+  assert.equal(layout.crossings, 0);
+  assert.ok(layout.place.d.row < layout.place.c.row, 'd moves up beside a');
+});
+
+test('layoutFlow: with nothing to fix, file order holds', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd'), [['a', 'c'], ['b', 'd']]);
+  assert.deepEqual([layout.place.a.row, layout.place.b.row, layout.place.c.row, layout.place.d.row], [0, 1, 0, 1]);
+});
+
+test('layoutFlow: short columns are centred', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['a', 'c']]);
+  assert.equal(layout.place.a.row, 0.5, 'one node beside a column of two');
+});
+
+test('layoutFlow: an edge that skips columns gets a waypoint of its own, not a box\'s row', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['b', 'c'], ['a', 'c']]);
+  const [point] = layout.via['a\0c'];
+  assert.equal(layout.via['a\0c'].length, 1);
+  assert.equal(point.col, 1);
+  assert.notEqual(point.row, layout.place.b.row);
+  assert.ok(Math.abs(layout.rows - 1.3) < 1e-9, 'the waypoint takes a thin row, not a box\'s');
+  assert.ok(!('a\0b' in layout.via), 'neighbouring columns need none');
+});
+
+test('layoutFlow: returns the edges that close a cycle as loops', () => {
+  assert.deepEqual(layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['b', 'c'], ['c', 'a']]).loops, [['c', 'a']]);
+  assert.deepEqual(layoutFlow(ids('a', 'b'), [['a', 'b']]).loops, []);
+});
+
+test('layoutFlow: a crossing no order can avoid is kept and named', () => {
+  // Every top node feeds every bottom node: two of the four edges must cross.
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd'), [['a', 'c'], ['a', 'd'], ['b', 'c'], ['b', 'd']]);
+  assert.equal(layout.crossings, 1);
+  assert.deepEqual(layout.crossed, [[['a', 'd'], ['b', 'c']]]);
+});
+
+test('crossingPairs: crossing segments only, never ones sharing an end', () => {
+  const place = { a: { col: 0, row: 0 }, b: { col: 0, row: 1 }, c: { col: 1, row: 0 }, d: { col: 1, row: 1 } };
+  assert.deepEqual(crossingPairs(place, [['a', 'd'], ['b', 'c']]), [[0, 1]]);
+  assert.deepEqual(crossingPairs(place, [['a', 'c'], ['b', 'd']]), [], 'parallel');
+  assert.deepEqual(crossingPairs(place, [['a', 'c'], ['a', 'd']]), [], 'same start');
+  assert.deepEqual(crossingPairs(place, [['a', 'zzz'], ['b', 'c']]), [], 'unknown end');
+});
+
+test('designNotes: a clean graph says so', () => {
+  const notes = designNotes(graph(['a', 'b', 'c'], [['a', 'b'], ['b', 'c']]));
+  assert.equal(notes.clean, true);
+  assert.equal(notes.text, 'Clean: no loops, hubs or crossings');
+});
+
+test('designNotes: names a loop as its path back to the start', () => {
+  const notes = designNotes(graph(['a', 'b', 'c'], [['a', 'b'], ['b', 'c'], ['c', 'a']]));
+  assert.equal(notes.clean, false);
+  assert.deepEqual(notes.cycles, [['a', 'b', 'c']]);
+  assert.equal(notes.text, '⚠ 1 loop: a → b → c → a');
+});
+
+test('designNotes: a part with HUB_LINKS links is a hub, one fewer is not', () => {
+  const leaves = Array.from({ length: HUB_LINKS }, (_, i) => `n${i}`);
+  const hub = designNotes(graph(['h', ...leaves], leaves.map((n) => ['h', n])));
+  assert.deepEqual(hub.hubs, [{ id: 'h', label: 'h', links: HUB_LINKS }]);
+  assert.equal(hub.text, `⚠ hub: h (${HUB_LINKS} links)`);
+  assert.deepEqual(hub.byNode.h, [`Hub: linked to ${HUB_LINKS} parts. Could it be split?`]);
+  const fewer = leaves.slice(1);
+  assert.deepEqual(designNotes(graph(['h', ...fewer], fewer.map((n) => ['h', n]))).hubs, []);
+  // Two edges between the same pair are one link.
+  assert.deepEqual(designNotes(graph(['h', 'x', ...fewer.slice(1)], [['h', 'x'], ['x', 'h'], ...fewer.slice(1).map((n) => ['h', n])])).hubs, []);
+});
+
+test('designNotes: counts the crossings, and each part\'s card says how often its lines cross', () => {
+  const notes = designNotes(graph(['a', 'b', 'c', 'd'], [['a', 'c'], ['a', 'd'], ['b', 'c'], ['b', 'd']]));
+  assert.equal(notes.crossings, 1);
+  assert.equal(notes.text, '⚠ 1 crossing');
+  assert.deepEqual(notes.byNode.a, ['Its lines cross others 1 time']);
+});
+
+const parts = {
+  feature: 'Project',
+  nodes: [
+    { id: 'api', label: 'API', about: 'Serves <data>', files: ['/proj/src/http.js', '/proj/src/guard.js', '/proj/server.js'] },
+    { id: 'ui', label: 'Page', files: [] },
+    { id: 'db', label: 'Store', files: ['/other/db.js'] },
+  ],
+  edges: [['api', 'ui'], ['ui', 'db'], ['db', 'api']],
+};
+const projectLink = { flow: parts, activeId: 'ui', visited: ['api', 'ui'] };
+
+test('flowSvg project: each part in its colour, edges in their source colour, the about line escaped', () => {
+  const svg = flowSvg(projectLink, { project: true });
+  assert.match(svg, /class="flow-svg full project"/);
+  assert.match(svg, /class="flow-node visited hue-0"/);
+  assert.match(svg, /class="flow-node active hue-1"/);
+  assert.match(svg, /class="flow-edge lit hue-0"/, 'api → ui leaves in api\'s colour');
+  assert.ok(svg.includes('<tspan class="about"') && svg.includes('Serves &lt;data&gt;'));
+  assert.ok(!svg.includes('<data>'));
+});
+
+test('flowSvg project: loop edges are marked, hubs get a badge, edges name their ends', () => {
+  const loop = flowSvg(projectLink, { project: true });
+  assert.match(loop, /class="flow-edge loop hue-2"/, 'db → api closes the loop');
+  assert.match(loop, /data-from="db" data-to="api"/, 'so the page can light up a part\'s lines');
+  const leaves = Array.from({ length: HUB_LINKS }, (_, i) => `n${i}`);
+  const star = { flow: { feature: 'P', ...graph(['h', ...leaves], leaves.map((n) => ['h', n])) }, activeId: null, visited: [] };
+  const svg = flowSvg(star, { project: true });
+  assert.match(svg, /class="flow-node todo hue-0 hub"/);
+  assert.equal((svg.match(/class="flow-hub"/g) ?? []).length, 1);
+  assert.ok(!flowSvg(projectLink).includes(' loop'), 'feature charts get no design check');
+});
+
+test('flowSvg: a long edge runs through its waypoint', () => {
+  const skip = { flow: { feature: 'F', ...graph(['a', 'b', 'c'], [['a', 'b'], ['b', 'c'], ['a', 'c']]) }, activeId: null, visited: [] };
+  const edges = flowSvg(skip).match(/<path class="flow-edge[^"]*" d="[^"]*"/g);
+  assert.equal(edges.length, 3);
+  assert.ok(edges[2].includes(' L'), 'the a → c edge runs straight across its waypoint');
+  assert.ok(!edges[0].includes(' L'));
+});
+
+test('flowSvg mini project: dots in each part\'s colour', () => {
+  const svg = flowSvg(projectLink, { mini: true, project: true });
+  assert.match(svg, /<circle class="flow-node visited hue-0"/);
+  assert.match(svg, /<circle class="flow-node todo hue-2"/);
+});
+
+test('nodeCard: name, about, colour, state, files by folder relative to the session, links by name', () => {
+  assert.deepEqual(nodeCard(projectLink, 'api', '/proj', { project: true }), {
+    label: 'API',
+    about: 'Serves <data>',
+    hue: 0,
+    state: 'visited',
+    groups: [{ dir: 'src/', files: ['http.js', 'guard.js'] }, { dir: '', files: ['server.js'] }],
+    from: [{ label: 'Store', role: null }],
+    to: [{ label: 'Page', role: null }],
+    warnings: ['In a loop: API → Page → Store → API'],
+  });
+});
+
+test('nodeCard: no about, files outside the folder, feature charts uncoloured, unknown node', () => {
+  const card = nodeCard(projectLink, 'db', '/proj');
+  assert.equal(card.about, null);
+  assert.equal(card.hue, null);
+  assert.equal(card.state, 'not yet');
+  assert.deepEqual(card.groups, [{ dir: '/other/', files: ['db.js'] }]);
+  assert.equal(nodeCard(projectLink, 'nope', '/proj'), null);
+});
+
+test('nodeCard: each link carries its role from the chart', () => {
+  const link = { ...projectLink, flow: { ...parts, roles: { 'api\0ui': 'pages and data' } } };
+  const card = nodeCard(link, 'api', '/proj');
+  assert.deepEqual(card.to, [{ label: 'Page', role: 'pages and data' }]);
+  assert.deepEqual(card.from, [{ label: 'Store', role: null }]);
+  assert.equal(edgeRole(link.flow, ['ui', 'db']), null);
+});
+
+test('layoutFlow: edges both ways are one two-way link, not a loop', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['b', 'a'], ['b', 'c']]);
+  assert.deepEqual(layout.links, [['a', 'b'], ['b', 'c']]);
+  assert.deepEqual([...layout.twoWay], ['a\0b']);
+  assert.deepEqual(layout.loops, []);
+  assert.equal(designNotes(graph(['a', 'b'], [['a', 'b'], ['b', 'a']])).clean, true);
+});
+
+test('flowSvg: a two-way link is one line with an arrow at each end', () => {
+  const svg = flowSvg({ flow: { feature: 'F', ...graph(['a', 'b'], [['a', 'b'], ['b', 'a']]) }, activeId: null, visited: [] });
+  assert.equal((svg.match(/<path class="flow-edge/g) ?? []).length, 1);
+  assert.match(svg, /marker-start="url\(#flow-arrow\)"/);
+});
+
+test('flowSvg live: dots run backwards along a two-way line into the active step', () => {
+  const svg = flowSvg({ flow: { feature: 'F', ...graph(['a', 'b'], [['a', 'b'], ['b', 'a']]) }, activeId: 'a', visited: ['a'] }, { live: true });
+  assert.match(svg, /class="flowing"[^>]*animation-direction:reverse/);
+});
+
+test('layoutFlow: a node nothing feeds sits just before the node it feeds', () => {
+  // a → b → c → d, and x feeds only d: x moves next to d instead of waiting in the first column.
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd', 'x'), [['a', 'b'], ['b', 'c'], ['c', 'd'], ['x', 'd']]);
+  assert.equal(layout.place.x.col, 2);
+  assert.deepEqual(layout.via, {}, 'no long edge left');
 });

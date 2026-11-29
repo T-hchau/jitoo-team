@@ -61,3 +61,10 @@ test('claudeLauncher gives new and resumed panes their folder for the SessionSta
   }
   assert.equal(launch({ ...ctx, cwd: '/other' }).env.CLAUDE_TEAM_CWD, '/other');
 });
+
+test('the project graph format asks for an about line and says what the check flags', () => {
+  for (const text of [flowInstruction('/p'), graphRequest('/p')]) {
+    assert.ok(text.includes('"about"'));
+    assert.match(text, /loops, hubs/);
+  }
+});

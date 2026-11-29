@@ -8,10 +8,19 @@ const STORAGE_KEY = 'claude-team:zoom';
 
 const clamp = (z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 10) / 10));
 
-/** Next zoom one step up (+1) or down (-1), kept within range and free of float drift. */
-export function stepZoom(zoom, direction) {
-  return clamp(zoom + Math.sign(direction) * ZOOM_STEP);
+/**
+ * One `step` up (dir > 0) or down (dir < 0) from `value` to the next multiple of `step`, kept
+ * within [min, max] and free of float drift. A value between multiples (after a pinch) goes to
+ * the nearest one in that direction. Shared by the text zoom and the chart zoom.
+ */
+export function stepOnGrid(value, dir, { min, max, step }) {
+  const n = value / step;
+  const i = dir > 0 ? Math.floor(n + 1e-9) + 1 : Math.ceil(n - 1e-9) - 1;
+  return Math.min(max, Math.max(min, Math.round(i * step * 1000) / 1000));
 }
+
+/** Next zoom one step up (+1) or down (-1), kept within range and free of float drift. */
+export const stepZoom = (zoom, direction) => stepOnGrid(zoom, direction, { min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP });
 
 /** Stored value → zoom; anything missing or invalid gives 1. */
 export function parseZoom(raw) {

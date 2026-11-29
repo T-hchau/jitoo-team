@@ -3,7 +3,7 @@
 // render* functions build DOM and are only called in the browser.
 import { compact } from './widgets.js';
 import { botMarkup, hueFor } from './bot.js';
-import { chartCaption, flowSvg } from './flow.js';
+import { chartCaption, flowSvg, isWorking } from './flow.js';
 
 /** Is the session still running? A dead process or ended session is off duty. */
 const live = (s, exited) => !exited && s.status !== 'exited' && s.status !== 'ended';
@@ -113,6 +113,15 @@ export function pausedSession(entry) {
   };
 }
 
+/** How long a bot that just finished celebrates on its card. */
+export const CELEBRATE_MS = 8000;
+
+/** Did the bot land in Done within the last CELEBRATE_MS? (It needs `statusSince` to tell.) */
+export function justFinished(state, now = Date.now(), exited = false) {
+  const since = state?.statusSince;
+  return laneOf(state, exited).id === 'done' && typeof since === 'number' && now >= since && now - since < CELEBRATE_MS;
+}
+
 /** Latest total tokens of a session (the last sparkline point), or 0. */
 export const tokensOf = (state) => state?.tokenHistory?.at(-1) ?? 0;
 
@@ -195,12 +204,29 @@ function miniFlow(session, onFlow) {
   const title = kind === 'project' ? 'Show the project graph' : 'Show the full feature flow';
   const button = innerButton(`card-flow ${kind}`, 'chart', title, () => onFlow(session.id));
   const chart = el('span', 'card-flow-chart');
-  chart.innerHTML = flowSvg(link, { mini: true }); // all chart text is escaped by flowSvg
+  // All chart text is escaped by flowSvg. Cards are rebuilt on every status event, so the
+  // flowing dots take their phase from the clock.
+  const live = !session.exited && isWorking(session.state?.status);
+  chart.innerHTML = flowSvg(link, { mini: true, project: kind === 'project', live, phase: Date.now() });
   const caption = el('span', 'card-flow-caption');
   const cap = chartCaption(kind, link);
   caption.append(el('strong', '', cap.title), el('span', '', cap.line));
   button.append(chart, caption);
   return button;
+}
+
+const CONFETTI_PIECES = 12;
+
+/**
+ * A one-time confetti burst (shapes and colours in style.css). Cards are rebuilt on every event,
+ * so the burst starts `age` ms in: a rebuilt card carries on with it instead of replaying it.
+ */
+function confetti(age) {
+  const burst = el('div', 'confetti');
+  burst.setAttribute('aria-hidden', 'true');
+  burst.style.setProperty('--age', `-${Math.max(0, age)}ms`);
+  for (let i = 0; i < CONFETTI_PIECES; i++) burst.append(el('i'));
+  return burst;
 }
 
 /** A paused card has no live state to describe, so it says what you can do with it. */
@@ -292,6 +318,8 @@ function card(session, actions) {
     }));
     node.append(row);
   }
+  const now = Date.now();
+  if (justFinished(state, now, session.exited)) node.append(confetti(now - state.statusSince));
   return node;
 }
 

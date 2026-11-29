@@ -1,5 +1,6 @@
 // Feature flowcharts on bots: which chart a session is working on and which step is current.
 // Pure helpers, shared by the page and the tests.
+import { stepOnGrid } from './zoom.js';
 
 /** The first node of the chart that lists `file`, or undefined. */
 const ownerOf = (flow, file) => flow.nodes.find((n) => n.files.includes(file));
@@ -52,6 +53,14 @@ export function linkProject(touchedFiles = [], project = null, featureLink = nul
 
 /** Statuses during which a bot is busy on its feature, so its card shows the feature chart. */
 const WORKING = new Set(['working', 'starting', 'needs-input']);
+/** Is a bot with this status busy (so its charts' edges flow)? */
+export const isWorking = (status) => WORKING.has(status);
+
+/** The edges that carry moving dots: those into the active step, while the bot works. */
+export const flowingEdges = (link, live) => (live && link.activeId ? link.flow.edges.filter(([, to]) => to === link.activeId) : []);
+
+/** One trip of the dots along an edge; `phase` (a clock, in ms) keeps redrawn charts in step. */
+const FLOW_PERIOD_MS = 900;
 
 /**
  * Which chart a card shows: the feature chart while the bot works, otherwise the project graph,
@@ -59,29 +68,59 @@ const WORKING = new Set(['working', 'starting', 'needs-input']);
  * @returns {{ kind: 'feature'|'project', link: object } | null}
  */
 export function chartFor(state, featureLink, projectLink) {
-  if (featureLink && WORKING.has(state)) return { kind: 'feature', link: featureLink };
+  if (featureLink && isWorking(state)) return { kind: 'feature', link: featureLink };
   if (projectLink) return { kind: 'project', link: projectLink };
   return featureLink ? { kind: 'feature', link: featureLink } : null;
 }
 
+/** A long edge's waypoint takes this much of a column's height, as a share of a box's. */
+const WAYPOINT = 0.3;
+const isWaypoint = (id) => id.startsWith('\0');
+const edgeKey = ([a, b]) => `${a}\0${b}`;
+
+/** What goes across edge [from, to], as the chart says (null if it doesn't). */
+export const edgeRole = (flow, edge) => flow.roles?.[edgeKey(edge)] ?? null;
+
 /**
  * Place nodes in left-to-right columns: a node sits one column right of its furthest
- * predecessor (longest-path layering). Edges that close a cycle don't count for placement.
- * Within a column, nodes keep their order in the file.
- * @returns {{ columns: number, rows: number, place: Record<string, {col: number, row: number}> }}
+ * predecessor (longest-path layering), and a node nothing feeds sits just before the first
+ * node it feeds. Edges that close a cycle don't count for placement.
+ * Edges both ways between two nodes are one two-way link (`twoWay` holds the kept edge's key).
+ * Within a column, nodes are ordered to cross as few edges as it can, and columns are centred,
+ * so `row` (a box's top, in box heights) can be fractional. An edge that skips columns runs
+ * through thin waypoints (`via`, keyed `${from}\0${to}`), one per column it crosses.
+ * `loops` are the edges that closed a cycle; `crossed` lists the pairs of edges still crossing.
+ * @returns {{ columns, rows, place: Record<string, {col, row}>, links: string[][], twoWay: Set<string>, via: Record<string, {col, row}[]>, loops: string[][], crossed: string[][][], crossings: number }}
  */
 export function layoutFlow(nodes, edges) {
   const ids = nodes.map((n) => n.id);
+  const known = new Set(ids);
+  const links = [];
+  const twoWay = new Set();
+  const kept = new Set();
+  for (const edge of edges) {
+    const [a, b] = edge;
+    if (!known.has(a) || !known.has(b) || a === b || kept.has(edgeKey(edge))) continue;
+    if (kept.has(`${b}\0${a}`)) twoWay.add(`${b}\0${a}`);
+    else {
+      kept.add(edgeKey(edge));
+      links.push(edge);
+    }
+  }
   const out = new Map(ids.map((id) => [id, []]));
-  for (const [a, b] of edges) if (out.has(a) && out.has(b) && a !== b) out.get(a).push(b);
+  for (const [a, b] of links) out.get(a).push(b);
 
   // Depth-first search; an edge back to a node still on the stack closes a cycle and is dropped.
   const mark = new Map();
   const forward = new Map(ids.map((id) => [id, []]));
+  const loops = [];
   const visit = (id) => {
     mark.set(id, 'open');
     for (const to of out.get(id)) {
-      if (mark.get(to) === 'open') continue;
+      if (mark.get(to) === 'open') {
+        loops.push([id, to]);
+        continue;
+      }
       forward.get(id).push(to);
       if (!mark.has(to)) visit(to);
     }
@@ -93,7 +132,8 @@ export function layoutFlow(nodes, edges) {
   const indegree = new Map(ids.map((id) => [id, 0]));
   for (const tos of forward.values()) for (const to of tos) indegree.set(to, indegree.get(to) + 1);
   const col = new Map(ids.map((id) => [id, 0]));
-  const queue = ids.filter((id) => indegree.get(id) === 0);
+  const sources = ids.filter((id) => indegree.get(id) === 0);
+  const queue = [...sources];
   while (queue.length) {
     const id = queue.shift();
     for (const to of forward.get(id)) {
@@ -102,15 +142,104 @@ export function layoutFlow(nodes, edges) {
       if (indegree.get(to) === 0) queue.push(to);
     }
   }
+  // A node nothing feeds moves right, next to the first node it feeds, so its edges stay short.
+  for (const id of sources) if (forward.get(id).length) col.set(id, Math.min(...forward.get(id).map((to) => col.get(to))) - 1);
 
-  const perColumn = [];
-  const place = {};
-  for (const id of ids) {
-    const c = col.get(id);
-    perColumn[c] = (perColumn[c] ?? 0) + 1;
-    place[id] = { col: c, row: perColumn[c] - 1 };
+  // An edge that skips columns gets a thin waypoint in each column it crosses, so it runs
+  // between the boxes instead of through them.
+  let order = [];
+  for (const id of ids) (order[col.get(id)] ??= []).push(id);
+  const chains = links.map(([a, b]) => {
+    const chain = [a];
+    for (let c = col.get(a) + 1; c < col.get(b); c++) {
+      const via = `\0${a}\0${b}\0${c}`;
+      order[c].push(via);
+      chain.push(via);
+    }
+    chain.push(b);
+    return chain;
+  });
+  const segments = chains.flatMap((chain, e) => chain.slice(1).map((to, i) => [chain[i], to, e]));
+
+  // Rows: start in file order, then sweep the columns right and left, sorting each by the
+  // average row of its neighbours on the side already placed. Keep the order with the fewest
+  // crossings; the file order wins ties.
+  const near = new Map();
+  for (const [a, b] of segments) {
+    near.set(a, [...(near.get(a) ?? []), b]);
+    near.set(b, [...(near.get(b) ?? []), a]);
   }
-  return { columns: perColumn.length, rows: Math.max(0, ...perColumn), place };
+  const size = (id) => (isWaypoint(id) ? WAYPOINT : 1);
+  const heights = order.map((column) => column.reduce((s, id) => s + size(id), 0));
+  const rows = Math.max(0, ...heights);
+  // A box's row is its top; a waypoint's row is where a box's top would be with the same middle.
+  const placeOf = (cols) => {
+    const place = {};
+    cols.forEach((column, c) => {
+      let top = (rows - heights[c]) / 2;
+      for (const id of column) {
+        place[id] = { col: c, row: top + size(id) / 2 - 0.5 };
+        top += size(id);
+      }
+    });
+    return place;
+  };
+  const sweep = (cols, dir) => {
+    const next = cols.map((c) => [...c]);
+    const steps = dir > 0 ? [...next.keys()].slice(1) : [...next.keys()].reverse().slice(1);
+    for (const c of steps) {
+      const place = placeOf(next);
+      const key = new Map(next[c].map((id) => {
+        const seen = (near.get(id) ?? []).filter((n) => (dir > 0 ? place[n].col < c : place[n].col > c)).map((n) => place[n].row);
+        return [id, seen.length ? seen.reduce((s, r) => s + r, 0) / seen.length : place[id].row];
+      }));
+      next[c].sort((x, y) => key.get(x) - key.get(y));
+    }
+    return next;
+  };
+  let all = placeOf(order);
+  let crossings = crossingPairs(all, segments).length;
+  for (let i = 0; i < 6 && crossings > 0; i++) {
+    for (const dir of [1, -1]) {
+      order = sweep(order, dir);
+      const tried = placeOf(order);
+      const n = crossingPairs(tried, segments).length;
+      if (n < crossings) [all, crossings] = [tried, n];
+    }
+  }
+  const place = Object.fromEntries(ids.map((id) => [id, all[id]]));
+  // Each long edge's waypoints, keyed `${from}\0${to}`.
+  const via = Object.fromEntries(chains.filter((c) => c.length > 2).map((c) => [`${c[0]}\0${c.at(-1)}`, c.slice(1, -1).map((id) => all[id])]));
+  // The edges left crossing, as pairs (a long edge may cross another in several columns: once here).
+  const crossed = [];
+  const seen = new Set();
+  for (const [i, j] of crossingPairs(all, segments)) {
+    const [e, f] = [segments[i][2], segments[j][2]].sort((x, y) => x - y);
+    if (e === f || seen.has(`${e},${f}`)) continue;
+    seen.add(`${e},${f}`);
+    crossed.push([links[e], links[f]]);
+  }
+  return { columns: order.length, rows, place, links, twoWay, via, loops, crossed, crossings: crossed.length };
+}
+
+/**
+ * The pairs of edges that cross, as [i, j] indexes into `edges`, drawing each edge straight
+ * between its ends' (col, row). Edges that share an end never count.
+ */
+export function crossingPairs(place, edges) {
+  const side = (p, q, r) => Math.sign((q.col - p.col) * (r.row - p.row) - (q.row - p.row) * (r.col - p.col));
+  const pairs = [];
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const [a, b] = edges[i];
+      const [c, d] = edges[j];
+      if (!place[a] || !place[b] || !place[c] || !place[d]) continue;
+      if (a === c || a === d || b === c || b === d) continue;
+      const [p, q, r, s] = [place[a], place[b], place[c], place[d]];
+      if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) pairs.push([i, j]);
+    }
+  }
+  return pairs;
 }
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -135,58 +264,212 @@ export function wrapLabel(text, width = 22, lines = 3) {
   return kept;
 }
 
-// Sizes in SVG units: mini charts are dots, the full view has labelled boxes.
+/** Project parts take a colour each, in node order (CSS `.hue-N` sets `--c`). */
+export const HUES = 8;
+const hueOf = (flow, id) => flow.nodes.findIndex((n) => n.id === id) % HUES;
+
+/** A part linked to this many others is a hub: a sign it does too much. */
+export const HUB_LINKS = 5;
+
+/** The shortest path of node ids from `from` to `to` along the edges ([from] if there is none). */
+function pathBetween(edges, from, to) {
+  const back = new Map([[from, null]]);
+  const queue = [from];
+  while (queue.length && !back.has(to)) {
+    const id = queue.shift();
+    for (const [a, b] of edges) {
+      if (a !== id || back.has(b)) continue;
+      back.set(b, id);
+      queue.push(b);
+    }
+  }
+  if (!back.has(to)) return [from];
+  const path = [];
+  for (let id = to; id !== null; id = back.get(id)) path.unshift(id);
+  return path;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * The design check of a laid-out graph: its loops (as node paths), hubs and crossings, a short
+ * line summing them up, and each part's own problems (`byNode`) for its card.
+ */
+function checkDesign(flow, { links, loops, crossed, crossings }) {
+  const label = (id) => flow.nodes.find((n) => n.id === id)?.label ?? id;
+  const near = new Map(flow.nodes.map((n) => [n.id, new Set()]));
+  for (const [a, b] of links) {
+    near.get(a).add(b);
+    near.get(b).add(a);
+  }
+  const hubs = flow.nodes.filter((n) => near.get(n.id).size >= HUB_LINKS).map((n) => ({ id: n.id, label: n.label, links: near.get(n.id).size }));
+  // A loop edge a → b closes the path b → … → a.
+  const cycles = loops.map(([a, b]) => pathBetween(links, b, a));
+  const loopText = (c) => [...c, c[0]].map(label).join(' → ');
+  const notes = [
+    cycles.length && `${plural(cycles.length, 'loop')}: ${cycles.map(loopText).join('; ')}`,
+    hubs.length && `${hubs.length === 1 ? 'hub' : 'hubs'}: ${hubs.map((h) => `${h.label} (${h.links} links)`).join(', ')}`,
+    crossings && plural(crossings, 'crossing'),
+  ].filter(Boolean);
+
+  const byNode = {};
+  const add = (id, text) => (byNode[id] ??= []).push(text);
+  for (const h of hubs) add(h.id, `Hub: linked to ${h.links} parts. Could it be split?`);
+  for (const c of cycles) for (const id of c) add(id, `In a loop: ${loopText(c)}`);
+  const crossCount = new Map();
+  for (const pair of crossed) for (const [a, b] of pair) for (const id of [a, b]) crossCount.set(id, (crossCount.get(id) ?? 0) + 1);
+  for (const [id, n] of crossCount) add(id, `Its lines cross others ${plural(n, 'time')}`);
+
+  return { loops, hubs, crossed, crossings, cycles, byNode, clean: !notes.length, text: notes.length ? `⚠ ${notes.join(' · ')}` : 'Clean: no loops, hubs or crossings' };
+}
+
+/**
+ * What in a project graph's design wants a refactor: edges that loop back, parts linked to
+ * HUB_LINKS or more others, and edges that still cross after the layout did its best.
+ * @returns {{ loops: string[][], hubs: {id, label, links}[], crossed: string[][][], crossings: number, cycles: string[][], clean: boolean, text: string }}
+ */
+export const designNotes = (flow) => checkDesign(flow, layoutFlow(flow.nodes, flow.edges));
+
+// Sizes in SVG units: mini charts are dots; the full view has labelled boxes, roomier for
+// project parts, which carry an `about` line.
 const MINI = { colGap: 22, rowGap: 14, pad: 6, r: 4 };
 const FULL = { colGap: 200, rowGap: 74, pad: 16, w: 160, h: 54 };
-
-/** Shown for a node in the full view's tooltip: its files, relative to the session folder. */
-const filesText = (files, cwd) => files.map((f) => (cwd && f.startsWith(`${cwd}/`) ? f.slice(cwd.length + 1) : f)).join('\n');
+const PART = { colGap: 270, rowGap: 108, pad: 16, w: 214, h: 88 };
 
 const stateOf = (id, link) => (id === link.activeId ? 'active' : link.visited.includes(id) ? 'visited' : 'todo');
+const STATE_WORDS = { active: 'current', visited: 'visited', todo: 'not yet' };
 
-/** An edge as a smooth curve from the right side of one point to the left side of another. */
-const curve = (x1, y1, x2, y2) => {
+/** A smooth curve on from (x1, y1), leaving rightwards and arriving at (x2, y2) from the left. */
+const bendTo = (x1, y1, x2, y2) => {
   const bend = Math.max(24, Math.abs(x2 - x1) / 2);
-  return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
+  return ` C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
 };
 
 /**
- * SVG markup for a linked chart (`linkFlow`'s result). `mini` draws dots and lines for the card;
- * otherwise boxes with labels, arrows and each node's files as a tooltip.
+ * An edge from the right side of box `p` to the left side of box `q` (boxes `w` × `h`), running
+ * straight across each waypoint's slot so it never cuts through a box.
  */
-export function flowSvg(link, { mini = false, cwd = '' } = {}) {
-  const { nodes, edges } = link.flow;
-  const { columns, rows, place } = layoutFlow(nodes, edges);
-  const s = mini ? MINI : FULL;
+function route(p, q, waypoints, w, h) {
+  let [x, y] = [p.x + w, p.y + h / 2];
+  let d = `M${x},${y}`;
+  for (const v of waypoints) {
+    d += `${bendTo(x, y, v.x, v.y + h / 2)} L${v.x + w},${v.y + h / 2}`;
+    [x, y] = [v.x + w, v.y + h / 2];
+  }
+  return d + bendTo(x, y, q.x, q.y + h / 2);
+}
+
+/** A box's text, centred in it: the name in bold, then its `about` line in smaller type. */
+function boxText(n, x, y, w, h) {
+  const name = wrapLabel(n.label, n.about ? 26 : 22, n.about ? 2 : 3).map((t) => ({ t, cls: 'name', lh: 15 }));
+  const about = n.about ? wrapLabel(n.about, 36, 3).map((t) => ({ t, cls: 'about', lh: 13 })) : [];
+  const gap = about.length ? 4 : 0;
+  let base = y + (h - [...name, ...about].reduce((s, l) => s + l.lh, 0) - gap) / 2;
+  return [...name, ...about].map((l, i) => {
+    base += l.lh + (i === name.length ? gap : 0);
+    return `<tspan class="${l.cls}" x="${x + w / 2}" y="${base - 3.5}">${escapeXml(l.t)}</tspan>`;
+  }).join('');
+}
+
+/**
+ * SVG markup for a linked chart (`linkFlow`'s result). `mini` draws dots and lines for the card;
+ * otherwise focusable boxes (`data-id`) with labels and arrows; the page shows each one's card.
+ * `project` colours each part and marks the design check: loop edges, and hubs with a badge.
+ * Full-view edges carry `data-from` and `data-to` so the page can light up a part's own lines.
+ * `live` (the bot is working) adds dots flowing into the active step; pass `phase` (Date.now())
+ * when the chart is redrawn often, so the dots carry on from where they were instead of restarting.
+ */
+export function flowSvg(link, { mini = false, project = false, live = false, phase = 0 } = {}) {
+  const flowing = new Set(flowingEdges(link, live));
+  const delay = `animation-duration:${FLOW_PERIOD_MS}ms;animation-delay:-${Math.floor(phase) % FLOW_PERIOD_MS}ms`;
+  const { flow } = link;
+  const { nodes } = flow;
+  const layout = layoutFlow(nodes, flow.edges);
+  const { columns, rows, place, via, links, twoWay } = layout;
+  const design = project ? checkDesign(flow, layout) : { loops: [], hubs: [] };
+  const loops = new Set(design.loops.map(edgeKey));
+  const flowingKeys = new Set([...flowing].map(edgeKey));
+  const hubs = new Set(design.hubs.map((h) => h.id));
+  const hue = (id) => (project ? ` hue-${hueOf(flow, id)}` : '');
+  const s = mini ? MINI : project ? PART : FULL;
   const nodeW = mini ? 0 : s.w;
   const nodeH = mini ? 0 : s.h;
   const width = s.pad * 2 + (columns - 1) * s.colGap + nodeW;
   const height = s.pad * 2 + (rows - 1) * s.rowGap + nodeH;
-  const at = (id) => ({ x: s.pad + place[id].col * s.colGap, y: s.pad + place[id].row * s.rowGap });
+  const toXY = (pt) => ({ x: s.pad + pt.col * s.colGap, y: s.pad + pt.row * s.rowGap });
+  const at = (id) => toXY(place[id]);
 
-  const lines = edges.map(([a, b]) => {
-    const p = at(a);
-    const q = at(b);
+  // A two-way link is one line with an arrow at each end; its dots run whichever way leads to the active step.
+  const lines = links.map((edge) => {
+    const [a, b] = edge;
+    const both = twoWay.has(edgeKey(edge));
     const lit = link.visited.includes(a) && link.visited.includes(b) ? ' lit' : '';
-    const d = curve(p.x + nodeW, p.y + nodeH / 2, q.x, q.y + nodeH / 2);
-    return `<path class="flow-edge${lit}" d="${d}"${mini ? '' : ' marker-end="url(#flow-arrow)"'}/>`;
+    const mark = loops.has(edgeKey(edge)) ? ' loop' : '';
+    const d = route(at(a), at(b), (via[edgeKey(edge)] ?? []).map(toXY), nodeW, nodeH);
+    const back = both && flowingKeys.has(`${b}\0${a}`);
+    const dots = flowingKeys.has(edgeKey(edge)) || back ? `<path class="flowing" d="${d}" style="${delay}${back ? ';animation-direction:reverse' : ''}"/>` : '';
+    const arrows = mini ? '' : ` data-from="${escapeXml(a)}" data-to="${escapeXml(b)}" marker-end="url(#flow-arrow)"${both ? ' marker-start="url(#flow-arrow)"' : ''}`;
+    return `<path class="flow-edge${lit}${mark}${hue(a)}" d="${d}"${arrows}/>${dots}`;
   });
 
   const shapes = nodes.map((n) => {
     const { x, y } = at(n.id);
-    const cls = `flow-node ${stateOf(n.id, link)}`;
+    const state = stateOf(n.id, link);
+    const hub = hubs.has(n.id);
+    const cls = `flow-node ${state}${hue(n.id)}${hub ? ' hub' : ''}`;
     if (mini) return `<circle class="${cls}" cx="${x}" cy="${y}" r="${s.r}"/>`;
-    const label = wrapLabel(n.label);
-    const top = y + nodeH / 2 - ((label.length - 1) * 15) / 2 + 4;
-    const text = label.map((l, i) => `<tspan x="${x + nodeW / 2}" y="${top + i * 15}">${escapeXml(l)}</tspan>`).join('');
-    const tip = escapeXml(`${n.label}${n.files.length ? `\n${filesText(n.files, cwd)}` : ''}`);
-    return `<g class="${cls}"><title>${tip}</title><rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="12"/><text>${text}</text></g>`;
+    const name = escapeXml(`${n.label}, ${STATE_WORDS[state]}`);
+    const badge = hub ? `<g class="flow-hub"><circle cx="${x + nodeW - 4}" cy="${y + 4}" r="9"/><text x="${x + nodeW - 4}" y="${y + 8.5}">!</text></g>` : '';
+    return `<g class="${cls}" data-id="${escapeXml(n.id)}" tabindex="0" role="button" aria-label="${name}"><rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="12"/><text>${boxText(n, x, y, nodeW, nodeH)}</text>${badge}</g>`;
   });
 
   const defs = mini ? '' : '<defs><marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>';
-  const cls = mini ? 'flow-svg mini' : 'flow-svg full';
-  return `<svg class="${cls}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true">${defs}${lines.join('')}${shapes.join('')}</svg>`;
+  const cls = `flow-svg ${mini ? 'mini' : 'full'}${project ? ' project' : ''}`;
+  const hidden = mini ? ' aria-hidden="true"' : '';
+  return `<svg class="${cls}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"${hidden}>${defs}${lines.join('')}${shapes.join('')}</svg>`;
 }
+
+/**
+ * What the full view's card shows for a node: its name, `about`, colour (project parts only),
+ * state, its files grouped by folder (relative to `cwd`), the nodes it takes from and feeds, and
+ * (project parts) what the design check found wrong with it.
+ * Each link names the node at its other end and its role (what goes across; null if unsaid).
+ * @returns {{ label, about, hue, state, groups: {dir, files}[], from: {label, role}[], to: {label, role}[], warnings: string[] } | null}
+ */
+export function nodeCard(link, id, cwd = '', { project = false } = {}) {
+  const { flow } = link;
+  const node = flow.nodes.find((n) => n.id === id);
+  if (!node) return null;
+  const label = (x) => flow.nodes.find((n) => n.id === x)?.label ?? x;
+  const groups = [];
+  for (const file of node.files) {
+    const rel = cwd && file.startsWith(`${cwd}/`) ? file.slice(cwd.length + 1) : file;
+    const cut = rel.lastIndexOf('/') + 1;
+    const dir = rel.slice(0, cut);
+    let group = groups.find((g) => g.dir === dir);
+    if (!group) groups.push((group = { dir, files: [] }));
+    group.files.push(rel.slice(cut));
+  }
+  return {
+    label: node.label,
+    about: node.about ?? null,
+    hue: project ? hueOf(flow, id) : null,
+    state: STATE_WORDS[stateOf(id, link)],
+    groups,
+    from: flow.edges.filter(([a, b]) => b === id && a !== id).map((e) => ({ label: label(e[0]), role: edgeRole(flow, e) })),
+    to: flow.edges.filter(([a, b]) => a === id && b !== id).map((e) => ({ label: label(e[1]), role: edgeRole(flow, e) })),
+    warnings: project ? designNotes(flow).byNode[id] ?? [] : [],
+  };
+}
+
+/** Zoom of the full view, as a multiple of the size that fits the whole chart: 1 (fit) to 4, 10% a click. */
+export const CHART_ZOOM = { min: 1, max: 4, step: 0.1 };
+
+/** A zoom kept between fitting the whole chart and the closest view (a pinch can land anywhere in between). */
+export const clampChartZoom = (zoom) => Math.min(CHART_ZOOM.max, Math.max(CHART_ZOOM.min, Number.isFinite(zoom) ? zoom : 1));
+
+/** One click in (`dir` > 0) or out (`dir` < 0) from `zoom`. */
+export const stepChartZoom = (zoom, dir) => stepOnGrid(clampChartZoom(zoom), dir, CHART_ZOOM);
 
 /** The current step's label, or null when the bot isn't on a step of the chart yet. */
 export const activeLabel = (link) => link.flow.nodes.find((n) => n.id === link.activeId)?.label ?? null;

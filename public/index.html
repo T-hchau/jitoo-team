@@ -67,11 +67,20 @@
           <h2 id="flow-view-title"></h2>
           <p id="flow-view-sub" class="flow-view-sub"></p>
         </div>
+        <div class="flow-zoom" role="group" aria-label="Zoom">
+          <button type="button" class="btn ghost" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+          <button type="button" class="btn ghost flow-zoom-fit" data-zoom="fit" title="Fit the whole chart (0)">Fit</button>
+          <button type="button" class="btn ghost" data-zoom="in" title="Zoom in (+). Or hold ⌘ and scroll, or pinch" aria-label="Zoom in">+</button>
+          <span id="flow-zoom-level" class="flow-zoom-level" aria-live="polite">100%</span>
+        </div>
         <button type="button" id="flow-view-close" class="btn ghost" aria-label="Close">×</button>
       </header>
       <div id="flow-view-tabs" class="flow-view-tabs" role="tablist" aria-label="Chart"></div>
       <div id="flow-view-chart" class="flow-view-chart"></div>
-      <p class="flow-legend"><span class="key active">current</span><span class="key visited">visited</span><span class="key todo">not yet</span><span class="flow-hint">Hover a step to see its files.</span></p>
+      <p id="flow-view-notes" class="flow-notes" hidden></p>
+      <p class="flow-legend"><span class="key active">current</span><span class="key visited">visited</span><span class="key todo">not yet</span><span class="flow-hint">Hover a box to see what it does, its files and the role of each line; click to pin.</span></p>
+      <div id="flow-roles" class="flow-roles" aria-hidden="true"><svg class="flow-role-leaders"><defs><marker id="role-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g></svg></div>
+      <aside id="flow-card" class="flow-card" hidden></aside>
     </div>
   </dialog>
   <script type="module" src="/app.js"></script>

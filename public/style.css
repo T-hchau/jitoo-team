@@ -291,13 +291,46 @@ button.stat:disabled { cursor: default; }
 
 /* ── Feature flowcharts: what each bot is building, and where it is ── */
 .flow-svg { display: block; overflow: visible; }
-.flow-edge { fill: none; stroke: var(--line); stroke-width: 2; }
-.flow-edge.lit { stroke: color-mix(in srgb, var(--idle) 70%, var(--line)); }
-.flow-svg marker path { fill: var(--line); }
-.flow-node.todo { fill: var(--term); stroke: var(--faint); stroke-width: 1.5; }
-.flow-node.visited { fill: var(--idle); stroke: var(--idle); }
-.flow-node.active { fill: var(--working); stroke: var(--working); animation: flow-glow 1.4s ease-in-out infinite; }
+/* Each project part has a colour (`--c`); feature charts use mint throughout. */
+.flow-svg, .flow-card { --c: var(--idle); }
+.hue-0 { --c: #7cc4ff; }
+.hue-1 { --c: #5ee8b5; }
+.hue-2 { --c: #b79bff; }
+.hue-3 { --c: #ffa96b; }
+.hue-4 { --c: #ff8fc0; }
+.hue-5 { --c: #5fd8e0; }
+.hue-6 { --c: #c2e86b; }
+.hue-7 { --c: #8f9bff; }
+.flow-edge { fill: none; stroke: color-mix(in srgb, var(--c) 35%, var(--line)); stroke-width: 2; }
+.flow-edge.lit { stroke: color-mix(in srgb, var(--c) 80%, var(--line)); }
+.flow-svg.full .flow-edge { stroke-width: 2.5; }
+.flow-edge.loop, .flow-edge.loop.lit { stroke: var(--danger); stroke-dasharray: 7 5; }
+.flow-svg marker path { fill: var(--faint); }
+/* Mini dots: filled in the part's colour once visited, a ring before, yellow and glowing now. */
+circle.flow-node { fill: var(--c); stroke: var(--c); stroke-width: 1.5; }
+circle.flow-node.todo { fill: var(--term); }
+.flow-node.active { animation: flow-glow 1.4s ease-in-out infinite; }
+circle.flow-node.active { fill: var(--working); stroke: var(--working); }
+/* Full view: boxes tinted in their colour; not yet = faded and dashed, current = yellow ring. */
+.flow-svg.full .flow-node { cursor: pointer; outline: none; }
+.flow-svg.full .flow-node rect { fill: color-mix(in srgb, var(--c) 14%, var(--term)); stroke: var(--c); stroke-width: 2; transition: filter 0.15s, stroke-width 0.15s; }
+.flow-svg.full .flow-node.visited rect { fill: color-mix(in srgb, var(--c) 26%, var(--term)); }
+.flow-svg.full .flow-node.todo { opacity: 0.6; }
+.flow-svg.full .flow-node.todo rect { stroke-dasharray: 5 4; }
+.flow-svg.full .flow-node.active rect { fill: color-mix(in srgb, var(--working) 20%, var(--term)); stroke: var(--working); stroke-width: 3; }
+.flow-svg.full .flow-node:hover, .flow-svg.full .flow-node:focus-visible, .flow-svg.full .flow-node.carded { opacity: 1; }
+.flow-svg.full .flow-node:hover rect, .flow-svg.full .flow-node:focus-visible rect, .flow-svg.full .flow-node.carded rect { stroke-width: 3; filter: drop-shadow(0 0 6px var(--c)); }
+.flow-svg.full .flow-node text { fill: var(--text); font: 700 calc(12px * var(--zoom, 1)) var(--round); text-anchor: middle; stroke: none; }
+.flow-svg.full .flow-node text .about { fill: var(--muted); font-size: calc(10.5px * var(--zoom, 1)); font-weight: 500; }
+.flow-hub circle { fill: var(--danger); stroke: var(--term); stroke-width: 2.5; }
+.flow-svg.full .flow-hub text { fill: var(--ink); font-size: 12px; font-weight: 900; }
 @keyframes flow-glow { 50% { filter: drop-shadow(0 0 5px var(--working)); opacity: 0.85; } }
+/* Dots flowing along the edges into a working bot's step: zero-length dashes with round caps,
+   shifted one gap per trip (the trip time and phase come from flowSvg's inline style). */
+.flowing { fill: none; stroke: var(--working); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 16; animation: flow-dots linear infinite; pointer-events: none; }
+.flow-svg.mini .flowing { stroke-width: 2.5; stroke-dasharray: 0 8; animation-name: flow-dots-mini; }
+@keyframes flow-dots { to { stroke-dashoffset: -16; } }
+@keyframes flow-dots-mini { to { stroke-dashoffset: -8; } }
 
 .card-flow {
   display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; padding: 8px 12px; text-align: left;
@@ -306,8 +339,8 @@ button.stat:disabled { cursor: default; }
 }
 .card-flow:hover, .card-flow:focus-visible { border-color: var(--working); outline: none; }
 .card-flow-chart { overflow: hidden; }
-.card-flow-chart .flow-svg { max-width: 100%; height: auto; max-height: 46px; }
-.card-flow-chart .flow-edge { stroke-width: 1.5; }
+.card-flow-chart .flow-svg.mini { max-width: 100%; height: auto; max-height: 46px; }
+.card-flow-chart .flow-svg.mini .flow-edge { stroke-width: 1.5; }
 .card-flow-caption { display: flex; flex-direction: column; gap: 1px; font-size: 0.85em; line-height: 1.4; overflow-wrap: anywhere; }
 .card-flow-caption span { color: var(--working); font-weight: 600; }
 .card-flow.project .card-flow-caption span { color: var(--idle); }
@@ -321,21 +354,25 @@ button.stat:disabled { cursor: default; }
 .flow-tab[aria-selected='true'] { color: var(--ink); background: var(--working); border-color: var(--working); }
 
 .flow-view {
-  padding: 0; max-width: min(1100px, 94vw); max-height: 88vh; color: var(--text);
+  padding: 0; width: 96vw; height: 92vh; max-width: 96vw; max-height: 92vh; color: var(--text);
   background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius-xl);
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
 }
 .flow-view::backdrop { background: rgb(10 8 30 / 0.65); backdrop-filter: blur(3px); }
-.flow-view-body { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 14px; max-height: 88vh; box-sizing: border-box; }
+.flow-view-body { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 14px; height: 100%; box-sizing: border-box; }
 .flow-view-head { display: flex; align-items: flex-start; gap: 16px; }
 .flow-view-head h2 { margin: 0; font-size: 1.3em; font-weight: 800; }
-.flow-view-head .btn { margin-left: auto; font-size: 1.2em; line-height: 1; }
+.flow-view-head .btn { font-size: 1.2em; line-height: 1; }
+.flow-zoom { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.flow-zoom .btn { min-width: 2em; }
+.flow-zoom .flow-zoom-fit { font-size: 0.95em; font-weight: 700; }
+.flow-zoom-level { min-width: 3.4em; color: var(--muted); font: 0.9em var(--mono); text-align: right; }
 .flow-view-sub { margin: 4px 0 0; color: var(--working); font-weight: 700; }
-.flow-view-chart { min-height: 0; overflow: auto; padding: 8px; background: var(--term); border-radius: var(--radius-lg); }
-.flow-view-chart .flow-node text { fill: var(--text); font: 700 calc(12px * var(--zoom, 1)) var(--round); text-anchor: middle; stroke: none; }
-.flow-view-chart .flow-node.active text, .flow-view-chart .flow-node.visited text { fill: var(--ink); }
-.flow-view-chart .flow-node { cursor: help; }
-.flow-view-chart .flow-node.todo rect { stroke-dasharray: 4 3; }
+.flow-view-chart { flex: 1; display: flex; min-height: 0; overflow: auto; padding: 8px; background: var(--term); border-radius: var(--radius-lg); }
+/* Fitted, the chart fills the whole view, keeping its shape: a big one shrinks, a small one grows
+   (zoomFlow in app.js caps how far). Zoomed, its width is set by zoomFlow and the view scrolls. */
+.flow-view-chart .flow-svg { flex: none; margin: auto; width: 100%; height: 100%; }
+.flow-view-chart .flow-svg.zoomed { height: auto; }
 .flow-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--muted); font-size: 0.9em; font-weight: 600; }
 .flow-legend .key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; }
 .flow-legend .key.active::before { background: var(--working); }
@@ -396,6 +433,93 @@ button.stat:disabled { cursor: default; }
   .new-session .resume-id { display: none; }
   .stat-tokens { margin-left: 0; }
 }
+/* ── Confetti: a bot that just finished pops a burst once ── */
+.card { position: relative; }
+.confetti { position: absolute; left: 66px; top: 58px; width: 0; height: 0; pointer-events: none; z-index: 2; }
+.confetti i {
+  position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--working));
+  animation: confetti-pop 1.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; animation-delay: var(--age, 0ms);
+}
+.confetti i:nth-child(3n) { border-radius: 50%; }
+.confetti i:nth-child(4n) { width: 4px; height: 12px; }
+.confetti i:nth-child(1) { --x: -70px; --y: -60px; --r: 200deg; --c: var(--working); }
+.confetti i:nth-child(2) { --x: 60px; --y: -72px; --r: -160deg; --c: var(--idle); }
+.confetti i:nth-child(3) { --x: 90px; --y: -20px; --r: 260deg; --c: var(--attn); }
+.confetti i:nth-child(4) { --x: -96px; --y: -10px; --r: -220deg; --c: var(--idle); }
+.confetti i:nth-child(5) { --x: 20px; --y: -96px; --r: 180deg; --c: var(--attn); }
+.confetti i:nth-child(6) { --x: -30px; --y: -88px; --r: -300deg; --c: var(--working); }
+.confetti i:nth-child(7) { --x: 110px; --y: -60px; --r: 140deg; --c: var(--working); }
+.confetti i:nth-child(8) { --x: -60px; --y: 30px; --r: 240deg; --c: var(--attn); }
+.confetti i:nth-child(9) { --x: 70px; --y: 34px; --r: -200deg; --c: var(--idle); }
+.confetti i:nth-child(10) { --x: -110px; --y: -50px; --r: 320deg; --c: var(--attn); }
+.confetti i:nth-child(11) { --x: 40px; --y: -50px; --r: -120deg; --c: var(--working); }
+.confetti i:nth-child(12) { --x: 0px; --y: 46px; --r: 280deg; --c: var(--idle); }
+@keyframes confetti-pop {
+  0% { transform: translate(0, 0) scale(0.3) rotate(0); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--x), calc(var(--y) + 40px)) scale(1) rotate(var(--r)); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, .bot * { animation: none !important; transition: none !important; }
+  .confetti { display: none; } /* still pieces would just sit on the bot */
 }
+
+/* ── The full view's design check and node card ── */
+.flow-notes {
+  margin: 0; padding: 7px 12px; border-left: 4px solid var(--danger); border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 14%, var(--term)); color: #ffd2cc; font-weight: 700;
+}
+.flow-notes.clean { border-color: var(--idle); background: color-mix(in srgb, var(--idle) 12%, var(--term)); color: var(--idle); }
+.flow-card {
+  position: absolute; z-index: 2; width: 300px; overflow: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  background: color-mix(in srgb, var(--c) 9%, var(--panel)); border: 2px solid var(--c); border-radius: var(--radius-lg);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.5), 0 0 0 5px color-mix(in srgb, var(--c) 16%, transparent);
+  pointer-events: none; animation: card-in 0.14s ease-out;
+}
+.flow-card.pinned { pointer-events: auto; }
+.flow-card[hidden] { display: none; }
+@keyframes card-in { from { opacity: 0; transform: translateY(5px) scale(0.98); } }
+.flow-card header { display: flex; align-items: center; gap: 8px; }
+.flow-card header::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.flow-card strong { font-size: 1.08em; font-weight: 800; line-height: 1.25; }
+.flow-card-state {
+  margin-left: auto; flex: none; padding: 2px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); font-size: 0.75em; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
+}
+.flow-card p { margin: 0; }
+.flow-card-about { color: var(--text); line-height: 1.4; }
+.flow-card-links { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.flow-card-links li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; line-height: 1.35; }
+.flow-card-links span { color: var(--c); font-size: 0.75em; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+.flow-card-links strong { font-size: 0.95em; font-weight: 700; }
+.flow-card-links em { flex-basis: 100%; padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--c) 40%, transparent); color: var(--muted); font-size: 0.9em; font-style: normal; }
+/* A chip for each lit line saying what goes across it. It sits off the graph near the line, and a
+   dashed arrow points from it to the line's middle (placeOverlay in app.js). */
+.flow-roles { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.flow-role {
+  position: absolute; width: max-content; max-width: 260px; padding: 5px 11px; box-sizing: border-box;
+  background: var(--panel); border: 1.5px solid var(--c, var(--line)); border-radius: 10px;
+  color: var(--text); font-size: 0.95em; font-weight: 700; line-height: 1.35; text-align: center;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.4); animation: card-in 0.14s ease-out;
+}
+.flow-role.loop { --c: var(--danger); }
+.flow-role-leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.flow-role-leaders line { stroke: var(--c, var(--line)); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.flow-role-leaders circle { fill: var(--c, var(--line)); }
+.flow-role-leaders .loop { --c: var(--danger); }
+.flow-role-leaders marker path { fill: context-stroke; }
+.flow-role[hidden] { display: none; }
+.flow-card-warn { padding: 4px 8px; border-left: 3px solid var(--danger); border-radius: 6px; background: color-mix(in srgb, var(--danger) 14%, transparent); color: #ffd2cc; font-size: 0.9em; font-weight: 700; }
+.flow-card-files { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; background: var(--term); border-radius: var(--radius-sm); }
+.flow-card-dir { color: color-mix(in srgb, var(--c) 65%, var(--muted)); font: 600 11px var(--mono); }
+.flow-card-files ul { margin: 0 0 4px 4px; padding: 0 0 0 10px; list-style: none; border-left: 2px solid color-mix(in srgb, var(--c) 35%, transparent); }
+.flow-card-files li { color: var(--text); font: 12px/1.6 var(--mono); }
+.flow-card footer { color: var(--faint); font-size: 0.8em; }
+/* Hovering or pinning a part lights up its own lines and neighbours; the rest fades back. */
+.flow-svg.focusing .flow-edge, .flow-svg.focusing .flowing { opacity: 0.12; transition: opacity 0.15s; }
+.flow-svg.focusing .flow-edge.near { opacity: 1; stroke-width: 3.5; stroke: color-mix(in srgb, var(--c) 90%, white); }
+.flow-svg.focusing .flow-edge.loop.near { stroke: var(--danger); }
+.flow-svg.focusing .flow-node:not(.carded):not(.near) { opacity: 0.3; }
+.flow-svg.focusing .flow-node.near { opacity: 1; }

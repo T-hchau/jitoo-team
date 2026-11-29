@@ -99,15 +99,29 @@ export function applyTaskTool(items, name, input, response) {
   return null;
 }
 
-/** Changes to apply for one hook payload (fields set to null are cleared). */
-function changesFor(pane, payload) {
+/** How many recent actions a session keeps (`recent`: history for the page to show). */
+export const RECENT_MAX = 5;
+
+/** The recent actions with `text` on top: newest first, capped; a repeat of the newest only moves its time. */
+function pushRecent(recent = [], text, at) {
+  const rest = recent[0]?.text === text ? recent.slice(1) : recent;
+  return [{ text, at }, ...rest].slice(0, RECENT_MAX);
+}
+
+/**
+ * Changes to apply for one hook payload (fields set to null are cleared). `at` is the event's time.
+ * `recent` is history, so it outlives SessionStart (a resume or /clear).
+ */
+function changesFor(pane, payload, at) {
   switch (payload.hook_event_name) {
     case 'SessionStart':
       return { activity: null, tasks: null };
     case 'UserPromptSubmit':
       return typeof payload.prompt === 'string' ? { lastPrompt: clip(payload.prompt, PROMPT_MAX), activity: null } : { activity: null };
-    case 'PreToolUse':
-      return { activity: describeTool(payload.tool_name, payload.tool_input) };
+    case 'PreToolUse': {
+      const activity = describeTool(payload.tool_name, payload.tool_input);
+      return activity ? { activity, recent: pushRecent(pane.recent, activity, at) } : { activity: null };
+    }
     case 'PostToolUse': {
       const items = applyTaskTool(pane.tasks?.items ?? [], payload.tool_name, payload.tool_input, payload.tool_response);
       return items ? { tasks: summarizeTasks(items) } : {};
@@ -122,8 +136,8 @@ function changesFor(pane, payload) {
 
 export const activitySource = {
   match: isHookEvent,
-  apply(pane, { payload }) {
-    const changes = changesFor(pane, payload);
+  apply(pane, { payload, at }) {
+    const changes = changesFor(pane, payload, at);
     const next = { ...pane };
     for (const [k, v] of Object.entries(changes)) {
       if (v === null) delete next[k];

@@ -6,7 +6,7 @@ import { filterByLane, pausedSession, renderCards, renderSummary, renderSwitcher
 import { setupZoom, termFontSize } from './zoom.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
-import { chartCaption, chartFor, chartTabs, flowSvg, linkFlow, linkProject } from './flow.js';
+import { CHART_ZOOM, chartCaption, edgeRole, chartFor, chartTabs, clampChartZoom, designNotes, flowSvg, isWorking, linkFlow, linkProject, nodeCard, stepChartZoom } from './flow.js';
 
 const overviewEl = document.getElementById('overview');
 const focusEl = document.getElementById('focus');
@@ -31,6 +31,10 @@ const flowViewTitle = document.getElementById('flow-view-title');
 const flowViewSub = document.getElementById('flow-view-sub');
 const flowViewChart = document.getElementById('flow-view-chart');
 const flowViewTabs = document.getElementById('flow-view-tabs');
+const flowZoomLevel = document.getElementById('flow-zoom-level');
+const flowViewNotes = document.getElementById('flow-view-notes');
+const flowCard = document.getElementById('flow-card');
+const flowRoles = document.getElementById('flow-roles');
 
 const panes = new Map();
 let socket;
@@ -40,6 +44,11 @@ const flowsByCwd = new Map();
 /** Id of the session whose chart is open full size, or null, and the tab shown ('feature'|'project'). */
 let flowViewId = null;
 let flowViewKind = null;
+/** Zoom of the full view: 1 fits the whole chart (see CHART_ZOOM). */
+let flowZoom = 1;
+/** The node whose card shows in the full view, and whether a click pinned it there. */
+let cardId = null;
+let cardPinned = false;
 
 const conn = {
   send(msg) {
@@ -131,9 +140,57 @@ function openFlow(id) {
   const list = sessions();
   flowViewId = id;
   flowViewKind = list.find((s) => s.id === id)?.chart?.kind ?? null;
+  flowZoom = 1; // every chart opens fitted
   renderFlowView(list);
   if (flowViewId && !flowView.open) flowView.showModal();
+  zoomFlow(() => {}); // size it now that it is shown, and sync the zoom controls
 }
+
+/**
+ * Change the full view's zoom or chart (`update`) while keeping the point under `anchor`
+ * (pointer coordinates; default the middle of the view) where it was. At 1 the chart fits the
+ * view (CSS caps its size); zoomed, it is drawn wider than that and the view scrolls.
+ */
+function zoomFlow(update, anchor = null) {
+  const box = flowViewChart;
+  const rect = box.getBoundingClientRect();
+  const ax = anchor ? anchor.x - rect.left : box.clientWidth / 2;
+  const ay = anchor ? anchor.y - rect.top : box.clientHeight / 2;
+  const fx = (box.scrollLeft + ax) / (box.scrollWidth || 1);
+  const fy = (box.scrollTop + ay) / (box.scrollHeight || 1);
+  update();
+  const svg = box.querySelector('svg');
+  if (svg) {
+    const vb = svg.viewBox.baseVal;
+    svg.classList.remove('zoomed');
+    svg.style.width = '';
+    // Fitted, the chart fills the view, growing up to FIT_GROW times its natural size.
+    svg.style.maxWidth = `${vb.width * FIT_GROW}px`;
+    svg.style.maxHeight = `${vb.height * FIT_GROW}px`;
+    if (flowZoom > 1) {
+      // The fitted drawing's width: the box is letterboxed to the chart's shape.
+      const { width, height } = svg.getBoundingClientRect();
+      const fitted = vb.height ? Math.min(width, (height * vb.width) / vb.height) : width;
+      svg.classList.add('zoomed');
+      svg.style.maxWidth = svg.style.maxHeight = 'none';
+      svg.style.width = `${fitted * flowZoom}px`;
+    }
+  }
+  box.scrollLeft = fx * box.scrollWidth - ax;
+  box.scrollTop = fy * box.scrollHeight - ay;
+  placeOverlay();
+  flowZoomLevel.textContent = `${Math.round(flowZoom * 100)}%`;
+  for (const b of flowView.querySelectorAll('[data-zoom]')) {
+    b.disabled = b.dataset.zoom === 'in' ? flowZoom >= CHART_ZOOM.max : flowZoom <= 1;
+  }
+}
+
+/** How far a small chart grows to fill the full view before it stops (it would just look blown up). */
+const FIT_GROW = 2.5;
+
+const ZOOM_ACTIONS = { in: (z) => stepChartZoom(z, 1), out: (z) => stepChartZoom(z, -1), fit: () => 1 };
+const ZOOM_KEYS = { '+': 'in', '=': 'in', '-': 'out', '0': 'fit' };
+const zoomBy = (action) => zoomFlow(() => { flowZoom = ZOOM_ACTIONS[action](flowZoom); });
 
 function renderFlowView(list) {
   if (flowViewId === null) return;
@@ -150,12 +207,232 @@ function renderFlowView(list) {
   const { title, line } = chartCaption(flowViewKind, link);
   flowViewTitle.textContent = title;
   flowViewSub.textContent = `${session.name} · ${line}`;
-  const markup = flowSvg(link, { cwd: session.cwd }); // chart text is escaped by flowSvg
+  // Chart text is escaped by flowSvg. No phase: the markup only changes when the chart does.
+  const project = flowViewKind === 'project';
+  const markup = flowSvg(link, { project, live: !session.exited && isWorking(session.state?.status) });
   if (flowViewChart.dataset.markup !== markup) {
-    flowViewChart.innerHTML = markup;
-    flowViewChart.dataset.markup = markup;
+    // A live chart redraws as the bot moves on; the zoom and the spot you look at stay put.
+    zoomFlow(() => {
+      flowViewChart.innerHTML = markup;
+      flowViewChart.dataset.markup = markup;
+    });
+  }
+  const notes = project ? designNotes(link.flow) : null;
+  flowViewNotes.hidden = !notes;
+  if (notes) {
+    flowViewNotes.textContent = notes.text;
+    flowViewNotes.classList.toggle('clean', notes.clean);
+  }
+  showCard(cardId, cardPinned); // the box may have moved or changed
+}
+
+/**
+ * What a lit line says about its role, seen from node `id`: what goes across it as the chart
+ * says, else just which way it runs. A two-way line says both.
+ */
+function roleText(flow, id, from, to, both) {
+  const said = [edgeRole(flow, [from, to]), both ? edgeRole(flow, [to, from]) : null].filter(Boolean);
+  if (said.length) return said.join(' · ');
+  if (both) return 'both ways';
+  return from === id ? 'feeds' : 'takes from';
+}
+
+/**
+ * Light up node `id` (null: none), its own lines and the nodes at their other ends; the rest of
+ * the chart fades, so one part's links stand out in a busy graph. Each lit line gets a chip
+ * with its role (placed by placeOverlay). Chip text goes in with textContent: bots write it.
+ */
+function lightUp(id, flow) {
+  const svg = flowViewChart.querySelector('svg');
+  for (const chip of flowRoles.querySelectorAll('.flow-role')) chip.remove();
+  flowRoles.querySelector('svg g').replaceChildren();
+  if (!svg) return;
+  svg.classList.toggle('focusing', id !== null);
+  for (const el of svg.querySelectorAll('.carded, .near')) el.classList.remove('carded', 'near');
+  if (id === null) return;
+  const ends = new Set([id]);
+  for (const edge of svg.querySelectorAll('.flow-edge[data-from]')) {
+    const { from, to } = edge.dataset;
+    if (from !== id && to !== id) continue;
+    edge.classList.add('near');
+    ends.add(from).add(to);
+    const chip = document.createElement('span');
+    const hue = [...edge.classList].find((c) => c.startsWith('hue-'));
+    chip.className = `flow-role${hue ? ` ${hue}` : ''}${edge.classList.contains('loop') ? ' loop' : ''}`;
+    chip.textContent = roleText(flow, id, from, to, edge.hasAttribute('marker-start'));
+    chip.edge = edge;
+    flowRoles.append(chip);
+  }
+  for (const node of svg.querySelectorAll('.flow-node[data-id]')) {
+    if (node.dataset.id === id) node.classList.add('carded');
+    else if (ends.has(node.dataset.id)) node.classList.add('near');
   }
 }
+
+/**
+ * Show node `id`'s card beside its box in the full view (null hides it). A pinned card stays
+ * when the pointer leaves. Text goes in with textContent: it comes from files the bots write.
+ */
+function showCard(id, pinned = false) {
+  const session = sessions().find((s) => s.id === flowViewId);
+  const link = session?.charts?.[flowViewKind];
+  const box = id && flowViewChart.querySelector(`.flow-node[data-id="${CSS.escape(id)}"]`);
+  const card = box && nodeCard(link, id, session.cwd, { project: flowViewKind === 'project' });
+  cardId = card ? id : null;
+  cardPinned = Boolean(card) && pinned;
+  lightUp(card ? id : null, link?.flow);
+  flowCard.hidden = !card;
+  if (!card) return;
+
+  const head = document.createElement('header');
+  const name = document.createElement('strong');
+  name.textContent = card.label;
+  const state = document.createElement('span');
+  state.className = 'flow-card-state';
+  state.textContent = card.state;
+  head.append(name, state);
+  const parts = [head];
+  if (card.about) {
+    const about = document.createElement('p');
+    about.className = 'flow-card-about';
+    about.textContent = card.about;
+    parts.push(about);
+  }
+  for (const w of card.warnings) parts.push(Object.assign(document.createElement('p'), { className: 'flow-card-warn', textContent: w }));
+  const links = [...card.from.map((l) => ({ ...l, way: 'from' })), ...card.to.map((l) => ({ ...l, way: 'to' }))];
+  if (links.length) {
+    const list = document.createElement('ul');
+    list.className = 'flow-card-links';
+    list.append(...links.map(({ label, role, way }) => {
+      const li = document.createElement('li');
+      const lead = document.createElement('span');
+      lead.textContent = way === 'to' ? 'feeds →' : '← takes from';
+      const other = document.createElement('strong');
+      other.textContent = label;
+      li.append(lead, other);
+      if (role) li.append(Object.assign(document.createElement('em'), { textContent: role }));
+      return li;
+    }));
+    parts.push(list);
+  }
+  const files = document.createElement('div');
+  files.className = 'flow-card-files';
+  for (const g of card.groups) {
+    const dir = document.createElement('div');
+    dir.className = 'flow-card-dir';
+    dir.textContent = g.dir || './';
+    const list = document.createElement('ul');
+    list.append(...g.files.map((f) => Object.assign(document.createElement('li'), { textContent: f })));
+    files.append(dir, list);
+  }
+  if (!card.groups.length) files.append(Object.assign(document.createElement('div'), { className: 'flow-card-dir', textContent: 'no files yet' }));
+  parts.push(files);
+  const foot = document.createElement('footer');
+  foot.textContent = cardPinned ? 'Pinned · click elsewhere or Esc to close' : 'Click to pin';
+  parts.push(foot);
+  flowCard.replaceChildren(...parts);
+  flowCard.className = `flow-card${card.hue === null ? '' : ` hue-${card.hue}`}${cardPinned ? ' pinned' : ''}`;
+  placeOverlay();
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** How far from its line a role chip may sit, nearest first (px). */
+const CHIP_DISTANCES = [16, 30, 46, 64, 86, 112, 144];
+
+/** Does rect `a` overlap rect `b` (grown by `pad` on every side)? */
+const hits = (a, b, pad = 0) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+
+/** Points along every line of the chart, on screen, so chips can keep off them. */
+function linePoints() {
+  const points = [];
+  for (const path of flowViewChart.querySelectorAll('.flow-edge')) {
+    const len = path.getTotalLength();
+    const ctm = path.getScreenCTM();
+    for (let d = 0; d <= len; d += 6) points.push(path.getPointAtLength(d).matrixTransform(ctm));
+  }
+  return points;
+}
+
+/**
+ * Where a w×h chip for a line through `mid` goes: the nearest spot above, below or beside the
+ * line that covers no box, line, card or other chip; else the one covering the least.
+ */
+function chipSpot(mid, w, h, { boxes, points, taken, view }) {
+  let best = null;
+  for (const d of CHIP_DISTANCES) {
+    for (const [x, y] of [[mid.x - w / 2, mid.y - d - h], [mid.x - w / 2, mid.y + d], [mid.x + d, mid.y - h / 2], [mid.x - d - w, mid.y - h / 2]]) {
+      const rect = { left: x, top: y, right: x + w, bottom: y + h };
+      if (rect.left < view.left || rect.right > view.right || rect.top < view.top || rect.bottom > view.bottom) continue;
+      const cost = boxes.filter((b) => hits(rect, b, 6)).length * 100 + taken.filter((b) => hits(rect, b, 4)).length * 100
+        + points.filter((p) => p.x > rect.left - 4 && p.x < rect.right + 4 && p.y > rect.top - 4 && p.y < rect.bottom + 4).length;
+      if (cost === 0) return rect;
+      if (!best || cost < best.cost) best = { ...rect, cost };
+    }
+  }
+  return best;
+}
+
+/**
+ * Put the card right under its box, or above it when there is more room there (it scrolls inside
+ * if neither has room for all of it). Then each role chip goes just off the graph, near its line,
+ * with an arrow from the chip to the line's middle.
+ */
+function placeOverlay() {
+  const box = cardId && flowViewChart.querySelector('.flow-node.carded');
+  if (!box) return; // redrawn: showCard places it again
+  const body = flowView.querySelector('.flow-view-body').getBoundingClientRect();
+  const view = flowViewChart.getBoundingClientRect();
+
+  const r = box.getBoundingClientRect();
+  const gap = 10;
+  const below = body.bottom - gap - (r.bottom + gap);
+  const above = r.top - gap - (body.top + gap);
+  flowCard.style.maxHeight = `${Math.max(below, above)}px`;
+  const w = flowCard.offsetWidth;
+  const h = flowCard.offsetHeight;
+  const under = h <= below || below >= above;
+  const left = Math.min(Math.max(body.left + gap, r.left + r.width / 2 - w / 2), body.right - w - gap);
+  const top = under ? r.bottom + gap : r.top - gap - h;
+  flowCard.style.left = `${left - body.left}px`;
+  flowCard.style.top = `${top - body.top}px`;
+
+  const chips = [...flowRoles.querySelectorAll('.flow-role')];
+  const leaders = flowRoles.querySelector('svg g');
+  leaders.replaceChildren();
+  if (!chips.length) return;
+  const card = { left, top, right: left + w, bottom: top + h };
+  const room = {
+    boxes: [...flowViewChart.querySelectorAll('.flow-node')].map((n) => n.getBoundingClientRect()),
+    points: linePoints(),
+    taken: [card],
+    view,
+  };
+  for (const chip of chips) {
+    const path = chip.edge;
+    const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+    chip.hidden = false;
+    const spot = mid.x >= view.left && mid.x <= view.right && mid.y >= view.top && mid.y <= view.bottom
+      && chipSpot(mid, chip.offsetWidth, chip.offsetHeight, room);
+    chip.hidden = !spot;
+    if (!spot) continue;
+    room.taken.push(spot);
+    chip.style.left = `${spot.left - body.left}px`;
+    chip.style.top = `${spot.top - body.top}px`;
+    // The arrow runs from the chip's nearest edge to the middle of its line.
+    const from = { x: Math.min(Math.max(mid.x, spot.left), spot.right), y: Math.min(Math.max(mid.y, spot.top), spot.bottom) };
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('class', chip.className.replace('flow-role', 'flow-role-leader'));
+    for (const [k, v] of Object.entries({ x1: from.x - body.left, y1: from.y - body.top, x2: mid.x - body.left, y2: mid.y - body.top })) line.setAttribute(k, v);
+    line.setAttribute('marker-end', 'url(#role-arrow)');
+    const dot = document.createElementNS(SVG_NS, 'circle');
+    dot.setAttribute('class', line.getAttribute('class'));
+    for (const [k, v] of Object.entries({ cx: mid.x - body.left, cy: mid.y - body.top, r: 3.5 })) dot.setAttribute(k, v);
+    leaders.append(line, dot);
+  }
+}
+
+const hideCard = () => showCard(null);
+const nodeOf = (target) => target?.closest?.('.flow-node[data-id]') ?? null;
 
 function renderFlowTabs(tabs) {
   const key = tabs.map((t) => t.kind).join();
@@ -170,7 +447,11 @@ function renderFlowTabs(tabs) {
       tab.setAttribute('role', 'tab');
       tab.addEventListener('click', () => {
         flowViewKind = kind;
-        renderFlowView(sessions());
+        zoomFlow(() => {
+          hideCard(); // its node belongs to the other chart
+          flowZoom = 1; // another chart starts fitted
+          renderFlowView(sessions());
+        });
       });
       return tab;
     }));
@@ -178,10 +459,61 @@ function renderFlowTabs(tabs) {
   for (const tab of flowViewTabs.children) tab.setAttribute('aria-selected', String(tab.dataset.kind === flowViewKind));
 }
 
-flowView.addEventListener('close', () => { flowViewId = null; });
+flowView.addEventListener('close', () => {
+  flowViewId = null;
+  hideCard();
+});
+// The card follows the pointer or the keyboard focus, unless a click pinned one.
+flowViewChart.addEventListener('pointerover', (e) => {
+  const box = nodeOf(e.target);
+  if (box && !cardPinned && box.dataset.id !== cardId) showCard(box.dataset.id);
+});
+flowViewChart.addEventListener('pointerout', (e) => {
+  if (!cardPinned && nodeOf(e.target) && nodeOf(e.target) !== nodeOf(e.relatedTarget)) hideCard();
+});
+flowViewChart.addEventListener('focusin', (e) => {
+  const box = nodeOf(e.target);
+  if (box && !cardPinned) showCard(box.dataset.id);
+});
+flowViewChart.addEventListener('focusout', () => { if (!cardPinned) hideCard(); });
+flowViewChart.addEventListener('click', (e) => {
+  const box = nodeOf(e.target);
+  if (!box) return hideCard();
+  const again = cardPinned && box.dataset.id === cardId;
+  if (again) hideCard();
+  else showCard(box.dataset.id, true);
+});
+flowViewChart.addEventListener('keydown', (e) => {
+  const box = nodeOf(e.target);
+  if (!box || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  showCard(box.dataset.id, !(cardPinned && box.dataset.id === cardId));
+});
+flowViewChart.addEventListener('scroll', placeOverlay);
+// Esc closes a pinned card first, then the view.
+flowView.addEventListener('cancel', (e) => {
+  if (!cardPinned) return;
+  e.preventDefault();
+  hideCard();
+});
 // The dialog box itself has no padding, so a click whose target is the dialog hit the backdrop.
 flowView.addEventListener('click', (e) => { if (e.target === flowView) flowView.close(); });
+flowView.addEventListener('click', (e) => { if (!flowViewChart.contains(e.target) && !flowCard.contains(e.target)) hideCard(); });
 document.getElementById('flow-view-close').addEventListener('click', () => flowView.close());
+for (const b of flowView.querySelectorAll('[data-zoom]')) b.addEventListener('click', () => zoomBy(b.dataset.zoom));
+flowView.addEventListener('keydown', (e) => {
+  const action = !e.metaKey && !e.ctrlKey && !e.altKey && ZOOM_KEYS[e.key];
+  if (!action) return;
+  e.preventDefault();
+  zoomBy(action);
+});
+// ⌘ + scroll, or a trackpad pinch (which arrives as a wheel event with ctrlKey), zooms smoothly
+// around the pointer.
+flowViewChart.addEventListener('wheel', (e) => {
+  if (!e.metaKey && !e.ctrlKey) return;
+  e.preventDefault();
+  zoomFlow(() => { flowZoom = clampChartZoom(flowZoom * Math.exp(-e.deltaY * 0.01)); }, { x: e.clientX, y: e.clientY });
+}, { passive: false });
 
 /** Start (or resume) a session. Returns an error message, or null on success. */
 async function startSession(body) {

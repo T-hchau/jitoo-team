@@ -50,6 +50,13 @@ test('parseFlow keeps a valid chart and resolves node files against the folder',
   });
 });
 
+test('parseFlow keeps edge roles (array or object form), trimmed and capped; none means no roles', () => {
+  const flow = parse({ nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], edges: [['a', 'b', '  sends status '], { from: 'b', to: 'c', role: 'x'.repeat(100) }, ['c', 'a', 7]] });
+  assert.deepEqual(flow.edges, [['a', 'b'], ['b', 'c'], ['c', 'a']]);
+  assert.deepEqual(flow.roles, { 'a\0b': 'sends status', 'b\0c': 'x'.repeat(60) });
+  assert.equal(parse({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [['a', 'b']] }).roles, undefined);
+});
+
 test('parseFlow drops bad nodes and edges', () => {
   const flow = parse({
     nodes: [{ id: 'a' }, { id: 'a', label: 'dup' }, { label: 'no id' }, null, { id: ' ' }, { id: 7, files: 'x' }, { id: 'b', files: [3, '', 'ok.js'] }],
@@ -276,4 +283,11 @@ test('the server watches open sessions\' folders and broadcasts their charts', a
     ws.close();
     await app.close();
   }
+});
+
+test('parseFlow keeps a node\'s about line, capped, and drops a bad one', () => {
+  const flow = parse({ nodes: [{ id: 'a', about: '  Does a thing  ' }, { id: 'b', about: 'x'.repeat(200) }, { id: 'c', about: 3 }, { id: 'd', about: ' ' }] });
+  assert.equal(flow.nodes[0].about, 'Does a thing');
+  assert.equal(flow.nodes[1].about.length, 120);
+  assert.ok(!('about' in flow.nodes[2]) && !('about' in flow.nodes[3]));
 });

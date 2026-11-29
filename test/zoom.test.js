@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ZOOM_MAX, ZOOM_MIN, parseZoom, setupZoom, stepZoom, termFontSize, zoomKey } from '../public/zoom.js';
+import { ZOOM_MAX, ZOOM_MIN, parseZoom, setupZoom, stepOnGrid, stepZoom, termFontSize, zoomKey } from '../public/zoom.js';
 
 test('stepZoom moves by 10% without float drift and stays in range', () => {
   assert.equal(stepZoom(1, 1), 1.1);
@@ -60,4 +60,13 @@ test('setupZoom restores, steps, saves, disables at the limits and handles short
   } finally {
     delete globalThis.window;
   }
+});
+
+test('stepOnGrid: one step to the next multiple, within range', () => {
+  const range = { min: 1, max: 2, step: 0.25 };
+  assert.equal(stepOnGrid(1, 1, range), 1.25);
+  assert.equal(stepOnGrid(1.1, 1, range), 1.25, 'between multiples, up goes to the next one');
+  assert.equal(stepOnGrid(1.1, -1, range), 1, 'and down to the one below');
+  assert.equal(stepOnGrid(2, 1, range), 2);
+  assert.equal(stepOnGrid(1, -1, range), 1);
 });

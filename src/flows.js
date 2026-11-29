@@ -11,12 +11,15 @@ const LABEL_MAX = 80;
 const MAX_FILE_BYTES = 256 * 1024;
 const isJson = (name) => name.endsWith('.json');
 
-const text = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, LABEL_MAX) : null);
+const ABOUT_MAX = 120;
+const ROLE_MAX = 60;
+const text = (v, max = LABEL_MAX) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const nodeId = (v) => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null);
 
 /**
- * Chart file text → { path, feature, nodes: [{id, label, files}], edges: [[from, to]] }, or null
- * if it has no usable nodes. Bad parts are dropped, never thrown. `files` become absolute.
+ * Chart file text → { path, feature, nodes: [{id, label, about?, files}], edges: [[from, to]], roles? }, or null
+ * if it has no usable nodes. An edge may carry a third item, its role (what goes across it): `roles`
+ * maps "from\0to" to it. Bad parts are dropped, never thrown. `files` become absolute.
  */
 export function parseFlow(source, cwd, path) {
   let data;
@@ -33,23 +36,28 @@ export function parseFlow(source, cwd, path) {
     if (!id || ids.has(id)) continue;
     ids.add(id);
     const files = Array.isArray(n.files) ? n.files.filter((f) => typeof f === 'string' && f.trim()).map((f) => resolve(cwd, f.trim())) : [];
-    nodes.push({ id, label: text(n.label) ?? id.slice(0, LABEL_MAX), files: [...new Set(files)] });
+    const about = text(n.about, ABOUT_MAX);
+    nodes.push({ id, label: text(n.label) ?? id.slice(0, LABEL_MAX), ...(about && { about }), files: [...new Set(files)] });
     if (nodes.length === MAX_NODES) break;
   }
   if (nodes.length === 0) return null;
   const kept = new Set(nodes.map((n) => n.id));
   const seen = new Set();
   const edges = [];
+  const roles = {};
   for (const e of Array.isArray(data.edges) ? data.edges : []) {
-    const [a, b] = Array.isArray(e) ? e : [e?.from, e?.to];
+    const [a, b, r] = Array.isArray(e) ? e : [e?.from, e?.to, e?.role];
     const from = nodeId(a);
     const to = nodeId(b);
     if (!kept.has(from) || !kept.has(to) || from === to || seen.has(`${from}\0${to}`)) continue;
     seen.add(`${from}\0${to}`);
     edges.push([from, to]);
+    const role = text(r, ROLE_MAX);
+    if (role) roles[`${from}\0${to}`] = role;
   }
+  const hasRoles = Object.keys(roles).length > 0;
   const part = nodeId(data.part);
-  return { path, feature: text(data.feature) ?? basename(path, '.json'), ...(part && { part }), nodes, edges };
+  return { path, feature: text(data.feature) ?? basename(path, '.json'), ...(part && { part }), nodes, edges, ...(hasRoles && { roles }) };
 }
 
 /** One chart file, or null if it is missing, too big or invalid. */
