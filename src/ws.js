@@ -40,7 +40,10 @@ export function attachWebSocket(server, { manager, store, getPort, dormant = () 
   };
 
   const handlers = {
-    input: (msg) => manager.write(msg.id, msg.data),
+    input: (msg) => {
+      manager.write(msg.id, msg.data);
+      store.apply({ paneId: msg.id, kind: 'terminal-input', payload: { data: msg.data } });
+    },
     resize: (msg) => manager.resize(msg.id, msg.cols, msg.rows),
     // Sent when a session is shown: makes Claude repaint, so the view can't stay garbled.
     redraw: (msg) => manager.redraw(msg.id),

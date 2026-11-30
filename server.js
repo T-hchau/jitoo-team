@@ -27,6 +27,7 @@ import { tokensSource } from './src/status/sources/tokens.js';
 import { replySource } from './src/status/sources/reply.js';
 import { questionSource } from './src/status/sources/question.js';
 import { ptySource } from './src/status/sources/pty.js';
+import { answerSource } from './src/status/sources/answer.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const MODULES = join(ROOT, 'node_modules');
@@ -36,7 +37,7 @@ export const DEFAULT_PORT = 7420;
 export const DEFAULT_REGISTRY_FILE = join(ROOT, 'data', 'sessions.json');
 
 /** Status sources, applied in order. Add a source here to feed new data into the dashboard. */
-export const SOURCES = [hooksSource, activitySource, flowSource, filesSource, statuslineSource, tokensSource, replySource, questionSource, ptySource];
+export const SOURCES = [hooksSource, activitySource, flowSource, filesSource, statuslineSource, tokensSource, replySource, questionSource, ptySource, answerSource];
 
 /** Hook events after which token totals are re-read from the transcript. */
 const TOKEN_REFRESH_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
