@@ -1,6 +1,5 @@
 // Feature flowcharts on bots: which chart a session is working on and which step is current.
 // Pure helpers, shared by the page and the tests.
-import { stepOnGrid } from './zoom.js';
 
 /** The first node of the chart that lists `file`, or undefined. */
 const ownerOf = (flow, file) => flow.nodes.find((n) => n.files.includes(file));
@@ -335,6 +334,53 @@ export const designNotes = (flow) => checkDesign(flow, layoutFlow(flow.nodes, fl
 const MINI = { colGap: 22, rowGap: 14, pad: 6, r: 4 };
 const FULL = { colGap: 200, rowGap: 74, pad: 16, w: 160, h: 54 };
 const PART = { colGap: 270, rowGap: 108, pad: 16, w: 214, h: 88 };
+// The chart beside the terminal: name-only boxes, so the text stays big when the chart is fitted to a small pane.
+const COMPACT = { colGap: 190, rowGap: 64, pad: 12, w: 148, h: 52, vLane: 14, vStep: 34 };
+
+/** The size table for a chart; sizes of a laid-out chart in SVG units, running across or down. */
+const sizesFor = ({ mini, project, compact }) => (mini ? MINI : compact ? COMPACT : project ? PART : FULL);
+function dimsOf({ columns, rows }, s, mini, vertical) {
+  const nodeW = mini ? 0 : s.w;
+  const nodeH = mini ? 0 : s.h;
+  // Running down, a step is a row and the lanes side by side are the old rows.
+  const across = vertical ? nodeW + (s.vLane ?? 26) : s.rowGap;
+  const down = vertical ? nodeH + (s.vStep ?? 44) : s.colGap;
+  const width = vertical ? s.pad * 2 + (rows - 1) * across + nodeW : s.pad * 2 + (columns - 1) * s.colGap + nodeW;
+  const height = vertical ? s.pad * 2 + (columns - 1) * down + nodeH : s.pad * 2 + (rows - 1) * s.rowGap + nodeH;
+  return { nodeW, nodeH, across, down, width, height };
+}
+
+/** In a pane, boxes are never drawn smaller than this share of their size (the pane scrolls instead), nor bigger than the max. */
+export const PANE_SCALE = { min: 0.9, max: 1.5, fullMax: 3 };
+
+/**
+ * How to draw a chart in a pane of `w` × `h` px, and at what scale. A chart can run its steps down or across;
+ * which of those makes a tall drawing and which a wide one depends on the chart (many steps in a row: down is tall;
+ * a few steps with many boxes each: down is wide). `direction` is about the drawing's shape, as you see it:
+ * 'down' is the taller of the two (a vertical graph), 'across' the other (a horizontal graph), else the better fit.
+ * `fitAll` shrinks the whole chart into the pane, however small the text gets; otherwise the scale has a floor.
+ * `full` (the chart has the whole area) also fits everything, and draws the roomy boxes: whole names and, for
+ * project parts, their `about` line.
+ * `reserve` ({ left, top }): room kept free for notes, on the left of a tall drawing and on top of a wide one.
+ * @returns {{ vertical: boolean, tall: boolean, scale: number, compact: boolean }} `vertical`: the steps run down
+ */
+export function paneFit(flow, w, h, { fitAll = false, full = false, project = false, direction = 'auto', reserve = null } = {}) {
+  const layout = layoutFlow(flow.nodes, flow.edges);
+  const sizes = sizesFor({ project, compact: !full });
+  // Of the two ways to run the steps, one drawing is the taller (a chart can be wide either way: then it is the less wide one).
+  const dims = { down: dimsOf(layout, sizes, false, true), across: dimsOf(layout, sizes, false, false) };
+  const tallIsDown = dims.down.height / dims.down.width >= dims.across.height / dims.across.width;
+  const isTall = (vertical) => vertical === tallIsDown;
+  const fit = (vertical) => {
+    const d = vertical ? dims.down : dims.across;
+    return Math.min((w - (isTall(vertical) ? reserve?.left ?? 0 : 0)) / d.width, (h - (isTall(vertical) ? 0 : reserve?.top ?? 0)) / d.height);
+  };
+  const [across, down] = [fit(false), fit(true)];
+  const vertical = direction === 'down' ? tallIsDown : direction === 'across' ? !tallIsDown : down > across;
+  const everything = fitAll || full;
+  const scale = Math.min(full ? PANE_SCALE.fullMax : PANE_SCALE.max, Math.max(everything ? 0 : PANE_SCALE.min, vertical ? down : across));
+  return { vertical, tall: isTall(vertical), scale, compact: !full };
+}
 
 const stateOf = (id, link) => (id === link.activeId ? 'active' : link.visited.includes(id) ? 'visited' : 'todo');
 const STATE_WORDS = { active: 'current', visited: 'visited', todo: 'not yet' };
@@ -359,10 +405,22 @@ function route(p, q, waypoints, w, h) {
   return d + bendTo(x, y, q.x, q.y + h / 2);
 }
 
+/** The same, running down: from the bottom of box `p` to the top of box `q`. */
+function routeDown(p, q, waypoints, w, h) {
+  const bend = (x1, y1, x2, y2) => { const b = Math.max(24, Math.abs(y2 - y1) / 2); return ` C${x1},${y1 + b} ${x2},${y2 - b} ${x2},${y2}`; };
+  let [x, y] = [p.x + w / 2, p.y + h];
+  let d = `M${x},${y}`;
+  for (const v of waypoints) {
+    d += `${bend(x, y, v.x + w / 2, v.y)} L${v.x + w / 2},${v.y + h}`;
+    [x, y] = [v.x + w / 2, v.y + h];
+  }
+  return d + bend(x, y, q.x + w / 2, q.y);
+}
+
 /** A box's text, centred in it: the name in bold, then its `about` line in smaller type. */
-function boxText(n, x, y, w, h) {
-  const name = wrapLabel(n.label, n.about ? 26 : 22, n.about ? 2 : 3).map((t) => ({ t, cls: 'name', lh: 15 }));
-  const about = n.about ? wrapLabel(n.about, 36, 3).map((t) => ({ t, cls: 'about', lh: 13 })) : [];
+function boxText(n, x, y, w, h, compact) {
+  const name = (compact ? wrapLabel(n.label, 18, 3) : wrapLabel(n.label, n.about ? 26 : 22, n.about ? 2 : 3)).map((t) => ({ t, cls: 'name', lh: compact ? 14 : 15 }));
+  const about = n.about && !compact ? wrapLabel(n.about, 36, 3).map((t) => ({ t, cls: 'about', lh: 13 })) : [];
   const gap = about.length ? 4 : 0;
   let base = y + (h - [...name, ...about].reduce((s, l) => s + l.lh, 0) - gap) / 2;
   return [...name, ...about].map((l, i) => {
@@ -377,9 +435,10 @@ function boxText(n, x, y, w, h) {
  * `project` colours each part and marks the design check: loop edges, and hubs with a badge.
  * Full-view edges carry `data-from` and `data-to` so the page can light up a part's own lines.
  * `live` (the bot is working) adds dots flowing into the active step; pass `phase` (Date.now())
- * when the chart is redrawn often, so the dots carry on from where they were instead of restarting.
+* when the chart is redrawn often, so the dots carry on from where they were instead of restarting.
+ * `vertical` runs the steps top to bottom instead of left to right, for a tall, narrow space.
  */
-export function flowSvg(link, { mini = false, project = false, live = false, phase = 0 } = {}) {
+export function flowSvg(link, { mini = false, project = false, live = false, phase = 0, vertical = false, compact = false } = {}) {
   const flowing = new Set(flowingEdges(link, live));
   const delay = `animation-duration:${FLOW_PERIOD_MS}ms;animation-delay:-${Math.floor(phase) % FLOW_PERIOD_MS}ms`;
   const { flow } = link;
@@ -391,12 +450,9 @@ export function flowSvg(link, { mini = false, project = false, live = false, pha
   const flowingKeys = new Set([...flowing].map(edgeKey));
   const hubs = new Set(design.hubs.map((h) => h.id));
   const hue = (id) => (project ? ` hue-${hueOf(flow, id)}` : '');
-  const s = mini ? MINI : project ? PART : FULL;
-  const nodeW = mini ? 0 : s.w;
-  const nodeH = mini ? 0 : s.h;
-  const width = s.pad * 2 + (columns - 1) * s.colGap + nodeW;
-  const height = s.pad * 2 + (rows - 1) * s.rowGap + nodeH;
-  const toXY = (pt) => ({ x: s.pad + pt.col * s.colGap, y: s.pad + pt.row * s.rowGap });
+  const s = sizesFor({ mini, project, compact });
+  const { nodeW, nodeH, across, down, width, height } = dimsOf(layout, s, mini, vertical);
+  const toXY = (pt) => (vertical ? { x: s.pad + pt.row * across, y: s.pad + pt.col * down } : { x: s.pad + pt.col * s.colGap, y: s.pad + pt.row * s.rowGap });
   const at = (id) => toXY(place[id]);
 
   // A two-way link is one line with an arrow at each end; its dots run whichever way leads to the active step.
@@ -404,8 +460,8 @@ export function flowSvg(link, { mini = false, project = false, live = false, pha
     const [a, b] = edge;
     const both = twoWay.has(edgeKey(edge));
     const lit = link.visited.includes(a) && link.visited.includes(b) ? ' lit' : '';
-    const mark = loops.has(edgeKey(edge)) ? ' loop' : '';
-    const d = route(at(a), at(b), (via[edgeKey(edge)] ?? []).map(toXY), nodeW, nodeH);
+    const mark = (loops.has(edgeKey(edge)) ? ' loop' : '') + (via[edgeKey(edge)] ? ' long' : '');
+    const d = (vertical ? routeDown : route)(at(a), at(b), (via[edgeKey(edge)] ?? []).map(toXY), nodeW, nodeH);
     const back = both && flowingKeys.has(`${b}\0${a}`);
     const dots = flowingKeys.has(edgeKey(edge)) || back ? `<path class="flowing" d="${d}" style="${delay}${back ? ';animation-direction:reverse' : ''}"/>` : '';
     const arrows = mini ? '' : ` data-from="${escapeXml(a)}" data-to="${escapeXml(b)}" marker-end="url(#flow-arrow)"${both ? ' marker-start="url(#flow-arrow)"' : ''}`;
@@ -420,13 +476,13 @@ export function flowSvg(link, { mini = false, project = false, live = false, pha
     if (mini) return `<circle class="${cls}" cx="${x}" cy="${y}" r="${s.r}"/>`;
     const name = escapeXml(`${n.label}, ${STATE_WORDS[state]}`);
     const badge = hub ? `<g class="flow-hub"><circle cx="${x + nodeW - 4}" cy="${y + 4}" r="9"/><text x="${x + nodeW - 4}" y="${y + 8.5}">!</text></g>` : '';
-    return `<g class="${cls}" data-id="${escapeXml(n.id)}" tabindex="0" role="button" aria-label="${name}"><rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="12"/><text>${boxText(n, x, y, nodeW, nodeH)}</text>${badge}</g>`;
+    return `<g class="${cls}" data-id="${escapeXml(n.id)}" tabindex="0" role="button" aria-label="${name}"><rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="12"/><text>${boxText(n, x, y, nodeW, nodeH, compact)}</text>${badge}</g>`;
   });
 
-  const defs = mini ? '' : '<defs><marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>';
-  const cls = `flow-svg ${mini ? 'mini' : 'full'}${project ? ' project' : ''}`;
+  // The arrowhead (#flow-arrow) is one shared <defs> in index.html, so many charts on a page don't repeat its id.
+  const cls = `flow-svg ${mini ? 'mini' : 'full'}${project ? ' project' : ''}${compact ? ' compact' : ''}`;
   const hidden = mini ? ' aria-hidden="true"' : '';
-  return `<svg class="${cls}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"${hidden}>${defs}${lines.join('')}${shapes.join('')}</svg>`;
+  return `<svg class="${cls}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"${hidden}>${lines.join('')}${shapes.join('')}</svg>`;
 }
 
 /**
@@ -462,26 +518,14 @@ export function nodeCard(link, id, cwd = '', { project = false } = {}) {
   };
 }
 
-/** Zoom of the full view, as a multiple of the size that fits the whole chart: 1 (fit) to 4, 10% a click. */
-export const CHART_ZOOM = { min: 1, max: 4, step: 0.1 };
-
-/** A zoom kept between fitting the whole chart and the closest view (a pinch can land anywhere in between). */
-export const clampChartZoom = (zoom) => Math.min(CHART_ZOOM.max, Math.max(CHART_ZOOM.min, Number.isFinite(zoom) ? zoom : 1));
-
-/** One click in (`dir` > 0) or out (`dir` < 0) from `zoom`. */
-export const stepChartZoom = (zoom, dir) => stepOnGrid(clampChartZoom(zoom), dir, CHART_ZOOM);
-
 /** The current step's label, or null when the bot isn't on a step of the chart yet. */
 export const activeLabel = (link) => link.flow.nodes.find((n) => n.id === link.activeId)?.label ?? null;
 
 /** How each kind of chart is named, and what its lit node means. */
 const KINDS = {
-  feature: { tab: 'Feature', title: (link) => link.flow.feature, on: (step) => `on: ${step}`, none: 'mapping the flow' },
-  project: { tab: 'Project', title: () => 'Project', on: (part) => `last on: ${part}`, none: 'idle' },
+  feature: { title: (link) => link.flow.feature, on: (step) => `on: ${step}`, none: 'mapping the flow' },
+  project: { title: () => 'Project', on: (part) => `last on: ${part}`, none: 'idle' },
 };
-
-/** The kinds of chart a session has, in tab order: [{ kind, label }]. */
-export const chartTabs = (charts) => Object.keys(KINDS).filter((kind) => charts?.[kind]).map((kind) => ({ kind, label: KINDS[kind].tab }));
 
 /** Caption for a chart of `kind`: its title and a line naming the lit node. */
 export function chartCaption(kind, link) {

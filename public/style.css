@@ -34,7 +34,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
 body {
-  display: flex; flex-direction: column;
+  display: block;
   /* faint dotted floor, like a workshop mat */
   background-image: radial-gradient(color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1.2px);
   background-size: 22px 22px;
@@ -45,26 +45,11 @@ button, input { font: inherit; color: inherit; }
 .error { color: var(--danger); font-size: 12px; font-weight: 600; }
 .error:empty { display: none; }
 
-/* ── Top bar ───────────────────────────────────────────── */
-.topbar {
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; row-gap: 8px;
-  padding: 10px 16px; background: color-mix(in srgb, var(--bg) 85%, black); border-bottom: 2px solid var(--line-soft);
-}
+/* ── Brand, buttons, status ── */
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .brand h1 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
 .brand-mark { width: 26px; height: 26px; flex: none; }
 
-.new-session {
-  display: flex; align-items: center; gap: 6px; flex: 1 1 520px; min-width: 0;
-  padding: 4px; background: var(--term); border: 2px solid var(--line-soft); border-radius: 999px;
-}
-.new-session:focus-within { border-color: var(--faint); }
-.new-session input {
-  min-width: 0; padding: 5px 10px; background: none; border: 0; outline: none; font: 12px var(--mono);
-}
-.new-session input::placeholder { color: var(--faint); }
-.new-session #cwd { flex: 1 1 340px; }
-.new-session .resume-id { flex: 0 1 200px; border-left: 2px solid var(--line-soft); }
 .btn {
   padding: 6px 14px; border-radius: 999px; border: 0; background: none;
   cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 700;
@@ -76,7 +61,7 @@ button, input { font: inherit; color: inherit; }
 .btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 color-mix(in srgb, var(--working) 55%, black); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
-.account { display: flex; gap: 14px; white-space: nowrap; }
+.account { display: flex; flex-direction: column; gap: 4px; }
 .account .widget { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
 
 /* "N need you": hidden until a bot is waiting. */
@@ -98,7 +83,7 @@ button, input { font: inherit; color: inherit; }
 
 /* Zoom changes text size only: the overview and history text (sized in em from here) and the
    terminal font (set in JS). Bars, buttons, spacing, card widths and bots stay as they are. */
-.overview, .history { font-size: calc(13px * var(--zoom, 1)); }
+.history { font-size: calc(13px * var(--zoom, 1)); }
 .zoom { display: flex; align-items: center; background: var(--term); border-radius: 999px; padding: 2px; }
 .zoom .btn { padding: 4px 9px; }
 .zoom-level { min-width: 48px; font-variant-numeric: tabular-nums; }
@@ -123,24 +108,30 @@ button, input { font: inherit; color: inherit; }
 
 /* ── Paused sessions ───────────────────────────────────── */
 
-/* ── Layers: overview and 1:1 view share the stage ─────── */
-.stage { flex: 1; min-height: 0; position: relative; }
+/* ── Shell: a sidebar of bots, and a main area that is the dashboard or one bot ── */
+.app { display: grid; grid-template-columns: 430px minmax(0, 1fr); height: 100vh; width: 100vw; overflow: hidden; }
+.app[data-sidebar='closed'] { grid-template-columns: minmax(0, 1fr); }
+.app[data-sidebar='closed'] .sidebar { display: none; }
+.stage { position: relative; min-width: 0; min-height: 0; }
 .layer { position: absolute; inset: 0; }
 /* Hidden layers keep their size so terminals can always measure themselves. */
 .layer[hidden] { display: flex; visibility: hidden; }
 
-.overview { display: block; overflow: auto; padding: 20px 22px 32px; }
-.overview > * + * { margin-top: 24px; }
-.overview > [hidden] { display: none; }
+/* ── Sidebar ───────────────────────────────────────────── */
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0; font-size: calc(13px * var(--zoom, 1));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 78%, black), color-mix(in srgb, var(--bg) 92%, black));
+  border-right: 2px solid var(--line-soft); box-shadow: 6px 0 24px -12px rgb(0 0 0 / 0.6); z-index: 2;
+}
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 14px 10px; }
+.brand-mark { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--working) 45%, transparent)); }
+.side-head .btn.primary { padding: 7px 14px; }
+.sidebar .attention { margin: 0 14px 10px; justify-content: center; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 12px 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.side-foot { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 2px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 70%, black); }
+.side-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
-.empty-state { display: none; max-width: 380px; margin: 10vh auto 0; text-align: center; color: var(--muted); }
-.overview.empty .empty-state { display: block; }
-.empty-state .bot { width: 150px; }
-.empty-state h2 { margin: 10px 0 6px; font-size: 1.4em; font-weight: 800; color: var(--text); }
-.empty-state p { margin: 0; line-height: 1.6; }
-.empty-state kbd { padding: 2px 8px; border-radius: 999px; background: var(--working); color: var(--ink); font: 700 0.9em var(--round); }
-
-/* Lane colours, used by tiles, bar segments, cards, bots and switcher dots. */
+/* Lane colours, used by chips, cards, tiles and bots. */
 .lane-needs { --lane: var(--attn); }
 .lane-all { --lane: #c9b8ff; }
 .lane-questions { --lane: var(--ask); }
@@ -148,92 +139,180 @@ button, input { font: inherit; color: inherit; }
 .lane-working { --lane: var(--working); }
 .lane-stopped { --lane: var(--off); }
 
-/* ── Summary: one tile per lane, each with its bot ─────── */
-.stat-tiles { display: flex; flex-wrap: wrap; gap: 12px; }
-.stat {
-  display: flex; align-items: center; gap: 10px; min-width: 170px; padding: 8px 18px 8px 8px;
-  background: var(--panel); border-radius: var(--radius-xl); border: 2px solid var(--line-soft);
+/* Filter bar on top of the dashboard: one tile per lane, each with its bot head and count. */
+.filters { flex: none; display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+.filters[hidden] { display: none; }
+.chip {
+  display: flex; align-items: center; gap: 10px; padding: 6px 16px 6px 6px; cursor: pointer; text-align: left;
+  background: var(--panel); border: 2px solid var(--line-soft); border-radius: var(--radius-xl);
+  transition: border-color 0.15s, transform 0.15s, background 0.15s;
 }
-.stat-bot { width: 54px; height: 46px; flex: none; border-radius: 16px; background: color-mix(in srgb, var(--lane) 18%, var(--term)); display: grid; place-items: center; }
-.stat-bot .bot { width: 52px; }
-.stat-text { display: flex; flex-direction: column; }
-.stat strong { font-size: 1.9em; font-weight: 800; line-height: 1.05; color: var(--lane, var(--text)); }
-.stat span { color: var(--muted); font-size: 0.92em; font-weight: 600; }
-button.stat { font: inherit; color: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
-button.stat:hover:not(:disabled) { border-color: var(--lane); transform: translateY(-1px); }
-button.stat[aria-pressed='true'] { border-color: var(--lane); background: color-mix(in srgb, var(--lane) 16%, var(--panel)); box-shadow: 0 0 16px -4px var(--lane); }
-button.stat:disabled { cursor: default; }
-.stat.zero { opacity: 0.55; }
-.stat.zero .bot { filter: grayscale(0.8); }
-.stat-tokens { margin-left: auto; padding-left: 18px; }
-.stack-bar { display: flex; gap: 4px; height: 10px; margin-top: 14px; }
-.stack-bar i { background: var(--lane); border-radius: 5px; min-width: 10px; transition: flex-grow 0.4s ease; }
+.chip-bot { width: 54px; height: 44px; flex: none; border-radius: 16px; background: color-mix(in srgb, var(--lane) 18%, var(--term)); display: grid; place-items: center; }
+.chip-bot .bot { width: 52px; }
+.chip-text { display: flex; flex-direction: column; }
+.chip-text strong { font-size: 1.7em; font-weight: 800; line-height: 1.05; color: var(--lane, var(--text)); }
+.chip-text span { color: var(--muted); font-size: 0.9em; font-weight: 600; white-space: nowrap; }
+.chip:hover:not(:disabled) { border-color: var(--lane); transform: translateY(-1px); }
+.chip[aria-pressed='true'] { border-color: var(--lane); background: color-mix(in srgb, var(--lane) 16%, var(--panel)); box-shadow: 0 0 16px -4px var(--lane); }
+.chip:disabled { cursor: default; }
+.chip.zero { opacity: 0.55; }
+.chip.zero .bot { filter: grayscale(0.8); }
+.chip-tokens { margin-left: auto; align-self: center; color: var(--muted); font-weight: 600; white-space: nowrap; }
 
-/* ── Lanes and cards ───────────────────────────────────── */
-.cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+/* Folder groups and cards */
+.group { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.group-head {
+  display: flex; align-items: center; gap: 8px; margin: 6px 2px 0; color: var(--muted);
+  font-size: 0.8em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.group-head::after { content: ''; flex: 1; order: 1; height: 2px; border-radius: 1px; background: var(--line-soft); }
+.group-count { order: 2; padding: 0 8px; border-radius: 999px; background: var(--raise); color: var(--text); letter-spacing: 0; }
+.group-head .btn { order: 3; padding: 2px 10px; letter-spacing: 0; text-transform: none; }
 
+/* A bot card, as in the design: the bot on the left, one column of info beside it. */
 .card {
-  display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px 12px;
-  background: var(--panel); border: 2px solid var(--line-soft); border-left: 6px solid var(--lane); border-radius: var(--radius-lg);
-  box-shadow: 0 4px 0 color-mix(in srgb, var(--panel) 60%, black);
-  cursor: pointer; transition: transform 0.15s ease, border-color 0.15s;
+  position: relative; display: flex; gap: 6px; min-width: 0; padding: 7px 10px 8px 4px;
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 14px;
+  cursor: pointer; transition: transform 0.15s ease, border-color 0.15s, box-shadow 0.15s;
 }
-.card:hover { transform: translateY(-2px); border-color: var(--lane); }
+.card:hover, .card.linked { border-color: var(--lane); }
 .card:active { transform: translateY(1px); }
-.card.lane-needs { border-color: var(--attn); box-shadow: 0 4px 0 color-mix(in srgb, var(--attn) 45%, black), 0 0 24px -6px var(--attn); }
-.card.lane-stopped { opacity: 0.75; }
-.card.lane-stopped:hover, .card.lane-stopped:focus-within { opacity: 1; }
+.card.selected, .card.linked { border-color: var(--lane); box-shadow: 0 0 0 1px var(--lane), 0 0 20px -6px var(--lane); }
+.card.selected { background: color-mix(in srgb, var(--lane) 12%, var(--panel)); }
+.card.lane-needs { border-color: var(--attn); }
+.card-bot { width: 62px; flex: none; align-self: flex-start; padding-top: 4px; }
+.card-bot .bot { width: 62px; }
+.card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.card-top h3 { margin: 0; min-width: 0; font-size: 1.08em; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-model { margin-left: auto; color: var(--faint); font-size: 0.85em; white-space: nowrap; }
+.pill { flex: none; padding: 0 8px; border-radius: 99px; font-size: 0.85em; font-weight: 800; color: var(--ink); background: var(--lane); white-space: nowrap; }
+.pill .since:not(:empty)::before { content: ' · '; }
+.card-path { color: var(--faint); font: 0.85em var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-summary { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-verb { color: var(--lane); font-weight: 800; }
+.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: 0.85em; }
+.ring, .spark, .progress { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ring svg { width: 14px; height: 14px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 6; }
+.spark svg { width: 40px; height: 12px; }
+.spark polyline { fill: none; stroke: #c9b8ff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.progress-bar { width: 34px; height: 5px; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
+.progress-bar i { display: block; height: 100%; border-radius: 99px; background: var(--idle); transition: width 0.4s ease; }
+.off-duty .card-bot { width: 46px; }
+.off-duty .card-bot .bot { width: 46px; }
+.card.lane-stopped { opacity: 0.78; }
+.card.lane-stopped:hover, .card.lane-stopped:focus-within, .card.selected.lane-stopped { opacity: 1; }
 .card.paused { cursor: default; border-style: dashed; border-left-style: solid; }
 .card.paused:hover { transform: none; }
-.card-actions { display: flex; gap: 8px; }
+
+.lane-working .progress-bar i {
+  background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(0 0 0 / 0.14) 6px 12px);
+  background-size: 17px 17px; animation: stripes 0.8s linear infinite;
+}
+
+.ring, .spark { white-space: nowrap; }
+.ring-track { stroke: var(--term); }
+.ring-fill { stroke-linecap: round; }
+.ring-ok { stroke: var(--idle); }
+.ring-warn { stroke: var(--working); }
+.ring-high { stroke: var(--danger); }
+
+.card-actions, .tile-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .card-action {
-  padding: 4px 14px; border-radius: 999px; border: 2px solid var(--line); background: none;
-  color: var(--muted); font: 800 0.92em var(--round); cursor: pointer;
+  padding: 3px 12px; border-radius: 999px; border: 2px solid var(--line); background: none;
+  color: var(--muted); font: 800 0.88em var(--round); cursor: pointer;
 }
 .card-action:hover { background: var(--raise); color: var(--text); }
 .card-resume { border-color: var(--idle); color: var(--idle); }
 .card-resume:hover { background: var(--idle); color: var(--ink); }
 .card-graph { border-style: dashed; border-color: var(--working); color: var(--working); }
 .card-graph:hover { background: var(--working); color: var(--ink); }
-.card-head { display: flex; align-items: center; gap: 12px; }
-.card-bot { width: 100px; height: 88px; flex: none; border-radius: 18px; background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--lane) 22%, var(--term)), var(--term) 75%); display: grid; place-items: center; overflow: visible; }
-.card-bot .bot { width: 104px; }
-.card-title { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.card-title h3 { margin: 0; max-width: 100%; font-size: 1.15em; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-path { max-width: 100%; color: var(--faint); font: 0.82em var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pill {
-  display: inline-flex; gap: 6px; align-items: center; margin-top: 3px; padding: 2px 10px; border-radius: 999px;
-  font-size: 0.85em; font-weight: 800; color: var(--ink); background: var(--lane);
+
+/* Start another bot (the spare sidebar room when there is only one bot) */
+.start { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.start[hidden] { display: none; }
+.start-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; background: var(--panel); border: 2px dashed var(--line-soft); border-radius: var(--radius-sm); }
+.start-name { font-weight: 800; white-space: nowrap; }
+.start-path { color: var(--faint); font: 0.8em var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-go { background: var(--working); color: var(--ink); padding: 3px 12px; }
+
+/* ── Dashboard ─────────────────────────────────────────── */
+.dashboard { padding: 16px; font-size: calc(13px * var(--zoom, 1)); display: flex; flex-direction: column; min-width: 0; }
+.dashboard > [hidden] { display: none; }
+.tiles { flex: 1; min-height: 0; display: grid; gap: 14px; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); }
+.tiles.scrolls { grid-template-rows: none; grid-auto-rows: 300px; overflow-y: auto; align-content: start; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* A dashboard tile, as in the design: the bot's name and colour, the chart in the middle, the log under it. */
+.tile {
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 12px 14px 10px;
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 16px; cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
 }
-.pill .since { font-weight: 600; opacity: 0.75; }
-.pill .since:empty { display: none; }
-.card-summary { margin: 0; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.card-verb { color: var(--muted); font-weight: 600; }
-
-.progress { display: flex; align-items: center; gap: 10px; }
-.progress-bar { flex: 1; height: 10px; border-radius: 5px; background: var(--term); overflow: hidden; }
-.progress-bar i { display: block; height: 100%; border-radius: 5px; background: var(--lane); transition: width 0.4s ease; }
-.lane-working .progress-bar i {
-  background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(0 0 0 / 0.14) 6px 12px);
-  background-size: 17px 17px; animation: stripes 0.8s linear infinite;
+.tile:hover { transform: translateY(-2px); }
+.tile:hover, .tile.linked { border-color: var(--lane); }
+.tile.linked { box-shadow: 0 0 0 1px var(--lane), 0 0 20px -6px var(--lane); }
+.tile.lane-needs { border-color: var(--attn); }
+.tile.paused { cursor: default; opacity: 0.6; border-style: dashed; }
+.tile.paused:hover { transform: none; }
+.tile.lane-stopped:not(.paused) { opacity: 0.8; }
+.tiles.scrolls .tile { min-height: 340px; }
+.tile-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tile-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--lane); box-shadow: 0 0 8px var(--lane); }
+.tile-head h3 { margin: 0; font-size: 1.1em; font-weight: 800; white-space: nowrap; }
+.tile-path { min-width: 0; color: var(--faint); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-state { margin-left: auto; flex: none; color: var(--lane); font-size: 0.85em; font-weight: 700; white-space: nowrap; }
+.tile-state .since:not(:empty)::before { content: ' · '; }
+.tile-caption { flex: none; margin: 0; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.tile-caption strong { color: var(--text); font-weight: 700; }
+.tile-body { flex: 1; min-height: 0; display: flex; }
+.tile-log { flex: none; display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid var(--line-soft); list-style: none; font-size: 0.88em; }
+.tile-log li { display: flex; gap: 8px; }
+.tile-log .ago { flex: none; width: 3em; color: var(--faint); }
+.tile-log li:first-child .log-text { color: var(--lane, var(--text)); }
+.log-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-empty { color: var(--faint); }
+.tile-chart {
+  flex: 1; min-width: 0; min-height: 0; display: flex; padding: 6px; background: var(--term); border: 2px solid var(--line-soft); border-radius: var(--radius-lg);
+  cursor: zoom-in; overflow: hidden; transition: border-color 0.15s;
 }
-.progress-label { color: var(--muted); font-size: 0.9em; font-weight: 600; white-space: nowrap; }
+.tile-chart:hover, .tile-chart:focus-visible { border-color: var(--working); outline: none; }
+.tile-chart .flow-svg { flex: none; margin: auto; width: 100%; height: 100%; pointer-events: none; }
+.tile-nochart { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--muted); background: var(--term); border: 2px dashed var(--line-soft); border-radius: var(--radius-lg); }
+.tile-nochart p { margin: 0; }
 
-.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 10px; border-top: 2px dotted var(--line-soft); color: var(--muted); font-size: 0.9em; font-weight: 600; }
-.ring, .spark { white-space: nowrap; }
-.ring { display: inline-flex; align-items: center; gap: 6px; }
-.ring svg { width: 24px; height: 24px; transform: rotate(-90deg); }
-.ring circle { fill: none; stroke-width: 5; }
-.ring-track { stroke: var(--term); }
-.ring-fill { stroke-linecap: round; }
-.ring-ok { stroke: var(--idle); }
-.ring-warn { stroke: var(--working); }
-.ring-high { stroke: var(--danger); }
-.spark { display: inline-flex; align-items: center; gap: 8px; }
-.spark svg { width: 56px; height: 20px; }
-.spark polyline { fill: none; stroke: var(--lane, var(--working)); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
-.card-model { margin-left: auto; color: var(--faint); white-space: nowrap; }
+/* One bot: its feature flow and project graph side by side, then actions and files */
+.one { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.one-charts { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px; }
+.one-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 14px; background: var(--panel); border: 2px solid var(--line-soft); border-radius: var(--radius-xl); }
+.one-panel .tile-chart { flex: 1; }
+.one-bottom { flex: none; height: 28%; min-height: 130px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.one-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 10px 14px; background: var(--panel); border: 2px solid var(--line-soft); border-radius: var(--radius-lg); }
+.one-list h3 { flex: none; margin: 0; color: var(--muted); font-size: 0.8em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.one-list > ol, .one-list > ul { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.files-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 0.88em; }
+.files-list li { display: flex; align-items: baseline; gap: 10px; padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, var(--term) 70%, transparent); }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.95em var(--mono); }
+.file-part { flex: none; padding: 0 8px; border-radius: 999px; background: var(--raise); color: var(--ask); font-size: 0.85em; font-weight: 700; }
+.file-counts { flex: none; color: var(--idle); font-weight: 700; }
 
+.empty-state { display: none; max-width: 380px; margin: auto; text-align: center; color: var(--muted); }
+.dashboard.empty .empty-state { display: block; }
+.empty-state .bot { width: 150px; margin: 0 auto; }
+.empty-state h2 { margin: 10px 0 6px; font-size: 1.4em; font-weight: 800; color: var(--text); }
+.empty-state p { margin: 0; line-height: 1.6; }
+.empty-state kbd { padding: 2px 8px; border-radius: 999px; background: var(--working); color: var(--ink); font: 700 0.9em var(--round); }
+
+/* ── New bot dialog ────────────────────────────────────── */
+.new-bot { width: min(560px, 92vw); padding: 0; color: var(--text); background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius-xl); box-shadow: 0 24px 60px rgb(0 0 0 / 0.5); font-size: calc(13px * var(--zoom, 1)); }
+.new-bot::backdrop { background: rgb(10 8 30 / 0.65); backdrop-filter: blur(3px); }
+.new-session { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
+.new-session h2 { margin: 0 0 2px; font-size: 1.3em; font-weight: 800; }
+.new-session input { min-width: 0; padding: 9px 14px; background: var(--term); border: 2px solid var(--line-soft); border-radius: 999px; outline: none; font: 12px var(--mono); }
+.new-session input:focus { border-color: var(--faint); }
+.new-session input::placeholder { color: var(--faint); }
+.new-row { display: flex; align-items: center; gap: 8px; }
+.new-row .resume-id { flex: 1; }
+.new-row .btn.primary { margin-left: auto; }
 /* ── The bot ───────────────────────────────────────────── */
 .bot { display: block; overflow: visible; --body: hsl(var(--hue) 75% 72%); --body-dark: hsl(var(--hue) 45% 48%); }
 .bot .bot-shadow { fill: rgb(0 0 0 / 0.35); }
@@ -301,11 +380,11 @@ button.stat:disabled { cursor: default; }
 .hue-5 { --c: #5fd8e0; }
 .hue-6 { --c: #c2e86b; }
 .hue-7 { --c: #8f9bff; }
-.flow-edge { fill: none; stroke: color-mix(in srgb, var(--c) 35%, var(--line)); stroke-width: 2; }
+.flow-edge { fill: none; stroke: color-mix(in srgb, var(--c) 55%, var(--line)); stroke-width: 2; }
 .flow-edge.lit { stroke: color-mix(in srgb, var(--c) 80%, var(--line)); }
 .flow-svg.full .flow-edge { stroke-width: 2.5; }
 .flow-edge.loop, .flow-edge.loop.lit { stroke: var(--danger); stroke-dasharray: 7 5; }
-.flow-svg marker path { fill: var(--faint); }
+#flow-arrow path { fill: var(--faint); }
 /* Mini dots: filled in the part's colour once visited, a ring before, yellow and glowing now. */
 circle.flow-node { fill: var(--c); stroke: var(--c); stroke-width: 1.5; }
 circle.flow-node.todo { fill: var(--term); }
@@ -315,12 +394,14 @@ circle.flow-node.active { fill: var(--working); stroke: var(--working); }
 .flow-svg.full .flow-node { cursor: pointer; outline: none; }
 .flow-svg.full .flow-node rect { fill: color-mix(in srgb, var(--c) 14%, var(--term)); stroke: var(--c); stroke-width: 2; transition: filter 0.15s, stroke-width 0.15s; }
 .flow-svg.full .flow-node.visited rect { fill: color-mix(in srgb, var(--c) 26%, var(--term)); }
-.flow-svg.full .flow-node.todo { opacity: 0.6; }
+.flow-svg.full .flow-node.todo { opacity: 0.8; }
 .flow-svg.full .flow-node.todo rect { stroke-dasharray: 5 4; }
 .flow-svg.full .flow-node.active rect { fill: color-mix(in srgb, var(--working) 20%, var(--term)); stroke: var(--working); stroke-width: 3; }
 .flow-svg.full .flow-node:hover, .flow-svg.full .flow-node:focus-visible, .flow-svg.full .flow-node.carded { opacity: 1; }
 .flow-svg.full .flow-node:hover rect, .flow-svg.full .flow-node:focus-visible rect, .flow-svg.full .flow-node.carded rect { stroke-width: 3; filter: drop-shadow(0 0 6px var(--c)); }
 .flow-svg.full .flow-node text { fill: var(--text); font: 700 calc(12px * var(--zoom, 1)) var(--round); text-anchor: middle; stroke: none; }
+.flow-svg.full:not(.project) .flow-node text { font-size: calc(10px * var(--zoom, 1)); }
+.flow-svg.full.compact .flow-node text { font-size: 13px; }
 .flow-svg.full .flow-node text .about { fill: var(--muted); font-size: calc(10.5px * var(--zoom, 1)); font-weight: 500; }
 .flow-hub circle { fill: var(--danger); stroke: var(--term); stroke-width: 2.5; }
 .flow-svg.full .flow-hub text { fill: var(--ink); font-size: 12px; font-weight: 900; }
@@ -332,70 +413,67 @@ circle.flow-node.active { fill: var(--working); stroke: var(--working); }
 @keyframes flow-dots { to { stroke-dashoffset: -16; } }
 @keyframes flow-dots-mini { to { stroke-dashoffset: -8; } }
 
-.card-flow {
-  display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; padding: 8px 12px; text-align: left;
-  background: var(--term); border: 2px solid var(--line-soft); border-radius: var(--radius-sm);
-  color: var(--text); font: inherit; cursor: zoom-in;
-}
-.card-flow:hover, .card-flow:focus-visible { border-color: var(--working); outline: none; }
-.card-flow-chart { overflow: hidden; }
-.card-flow-chart .flow-svg.mini { max-width: 100%; height: auto; max-height: 46px; }
-.card-flow-chart .flow-svg.mini .flow-edge { stroke-width: 1.5; }
-.card-flow-caption { display: flex; flex-direction: column; gap: 1px; font-size: 0.85em; line-height: 1.4; overflow-wrap: anywhere; }
-.card-flow-caption span { color: var(--working); font-weight: 600; }
-.card-flow.project .card-flow-caption span { color: var(--idle); }
 
-.flow-view-tabs { display: flex; gap: 6px; }
-.flow-tab {
-  padding: 4px 14px; border: 2px solid var(--line-soft); border-radius: 999px; background: transparent;
-  color: var(--muted); font: inherit; font-weight: 700; cursor: pointer;
-}
-.flow-tab:hover, .flow-tab:focus-visible { color: var(--text); border-color: var(--line); outline: none; }
-.flow-tab[aria-selected='true'] { color: var(--ink); background: var(--working); border-color: var(--working); }
 
-.flow-view {
-  padding: 0; width: 96vw; height: 92vh; max-width: 96vw; max-height: 92vh; color: var(--text);
-  background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius-xl);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
-}
-.flow-view::backdrop { background: rgb(10 8 30 / 0.65); backdrop-filter: blur(3px); }
-.flow-view-body { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 14px; height: 100%; box-sizing: border-box; }
-.flow-view-head { display: flex; align-items: flex-start; gap: 16px; }
-.flow-view-head h2 { margin: 0; font-size: 1.3em; font-weight: 800; }
-.flow-view-head .btn { font-size: 1.2em; line-height: 1; }
-.flow-zoom { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.flow-zoom .btn { min-width: 2em; }
-.flow-zoom .flow-zoom-fit { font-size: 0.95em; font-weight: 700; }
-.flow-zoom-level { min-width: 3.4em; color: var(--muted); font: 0.9em var(--mono); text-align: right; }
-.flow-view-sub { margin: 4px 0 0; color: var(--working); font-weight: 700; }
-.flow-view-chart { flex: 1; display: flex; min-height: 0; overflow: auto; padding: 8px; background: var(--term); border-radius: var(--radius-lg); }
-/* Fitted, the chart fills the whole view, keeping its shape: a big one shrinks, a small one grows
-   (zoomFlow in app.js caps how far). Zoomed, its width is set by zoomFlow and the view scrolls. */
-.flow-view-chart .flow-svg { flex: none; margin: auto; width: 100%; height: 100%; }
-.flow-view-chart .flow-svg.zoomed { height: auto; }
-.flow-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--muted); font-size: 0.9em; font-weight: 600; }
-.flow-legend .key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; }
-.flow-legend .key.active::before { background: var(--working); }
-.flow-legend .key.visited::before { background: var(--idle); }
-.flow-legend .key.todo::before { border: 1.5px solid var(--faint); background: var(--term); }
-.flow-hint { margin-left: auto; color: var(--faint); }
-
-/* ── 1:1 view ──────────────────────────────────────────── */
-.focus { display: flex; flex-direction: column; }
-.focus-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 2px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 85%, black); }
+/* ── Bot view: terminal and its live chart ─────────────── */
+.focus { display: flex; flex-direction: column; min-width: 0; }
+.focus-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 2px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 85%, black); }
 .back { color: var(--text); background: var(--raise); }
-.switcher { display: flex; gap: 6px; overflow-x: auto; min-width: 0; }
-.switch {
-  display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border: 2px solid transparent;
-  border-radius: 999px; background: none; color: var(--muted); cursor: pointer; font-size: 0.92em; font-weight: 700; white-space: nowrap;
-}
-.switch i { width: 9px; height: 9px; border-radius: 50%; background: var(--lane); }
-.switch:hover { background: var(--raise); color: var(--text); }
-.switch.active { border-color: var(--lane); color: var(--text); background: var(--panel); }
-.switch.lane-needs:not(.active) { color: var(--attn); }
-.terms { flex: 1; min-height: 0; position: relative; margin: 12px; }
+.chart-switch { display: flex; gap: 2px; margin-left: auto; padding: 2px; background: var(--term); border-radius: 999px; }
+.chart-switch + .chart-switch { margin-left: 8px; }
+.chart-switch .btn { padding: 4px 12px; }
+.chart-switch .btn[aria-pressed='true'] { background: var(--working); color: var(--ink); }
+.chart-switch .btn:disabled { opacity: 0.35; }
+/* The chart sits on any side of the terminal (data-pos). Top and bottom share the height, left and right the width. */
+.split { --split: 0.4; flex: 1; min-height: 0; display: grid; padding: 12px; }
+.split[data-pos='bottom'] { grid-template-areas: 'term' 'div' 'chart'; grid-template-rows: minmax(0, 1fr) 10px minmax(0, calc(var(--split) * 100%)); }
+.split[data-pos='top'] { grid-template-areas: 'chart' 'div' 'term'; grid-template-rows: minmax(0, calc(var(--split) * 100%)) 10px minmax(0, 1fr); }
+.split[data-pos='right'] { grid-template-areas: 'term div chart'; grid-template-columns: minmax(0, 1fr) 10px minmax(0, calc(var(--split) * 100%)); }
+.split[data-pos='left'] { grid-template-areas: 'chart div term'; grid-template-columns: minmax(0, calc(var(--split) * 100%)) 10px minmax(0, 1fr); }
+.split.no-chart { grid-template-areas: 'term'; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+.split.no-chart .divider, .split.no-chart .chart-pane { display: none; }
+.divider { grid-area: div; position: relative; touch-action: none; border-radius: 5px; }
+.divider::after { content: ''; position: absolute; border-radius: 2px; background: var(--line-soft); transition: background 0.15s; }
+.split[data-pos='top'] .divider, .split[data-pos='bottom'] .divider { cursor: row-resize; }
+.split[data-pos='top'] .divider::after, .split[data-pos='bottom'] .divider::after { inset: 3px 20%; }
+.split[data-pos='left'] .divider, .split[data-pos='right'] .divider { cursor: col-resize; }
+.split[data-pos='left'] .divider::after, .split[data-pos='right'] .divider::after { inset: 20% 3px; }
+.terms { grid-area: term; min-width: 0; min-height: 0; position: relative; }
 .terms > .pane { position: absolute; inset: 0; visibility: hidden; }
 .focus:not([hidden]) .terms > .pane.active { visibility: visible; }
+.divider:hover::after, .divider:focus-visible::after, .divider.dragging::after { background: var(--working); }
+.chart-pane { grid-area: chart; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px; background: var(--panel); border: 2px solid var(--line-soft); border-radius: var(--radius-lg); font-size: calc(13px * var(--zoom, 1)); }
+.chart-head { display: flex; align-items: center; gap: 6px; }
+.chart-head .tile-caption { flex: 1; min-width: 0; }
+.chart-head .btn { padding: 3px 10px; }
+.chart-head .btn[aria-pressed='true'] { background: var(--working); color: var(--ink); }
+.chart-holder { flex: 1; min-width: 0; min-height: 0; display: flex; padding: 6px; background: radial-gradient(var(--line-soft) 1px, transparent 1.5px) 0 0 / 18px 18px, var(--term); border: 2px solid var(--line-soft); border-radius: var(--radius-lg); overflow: auto; }
+.chart-holder .flow-svg { flex: none; margin: auto; } /* sized by the page: fitted to the pane, never too small to read */
+.split { position: relative; }
+.split.full .divider { display: none; }
+/* Full view: the chart covers the terminal (which keeps its size) and fits the whole area. A box's notes sit to its left, over the bot list. */
+.split.full .chart-pane { position: absolute; grid-area: auto; inset: 12px; z-index: 4; } /* grid-area auto: it is placed against the whole area, not its grid cell */
+.split.full .chart-holder { overflow: auto; }
+.chart-head .chart-zoom + .chart-zoom { margin-left: 8px; }
+.chart-zoom .btn[aria-pressed='true'] { background: var(--working); color: var(--ink); }
+/* With the bot list hidden, the full view covers the whole screen, top bar included. */
+.app[data-sidebar='closed'] .split.full .chart-pane { position: fixed; inset: 0; border: 0; border-radius: 0; }
+.notes-handle { position: absolute; z-index: 3; touch-action: none; }
+.notes-handle[hidden] { display: none; }
+.notes-handle[data-way='left'] { cursor: col-resize; }
+.notes-handle[data-way='top'] { cursor: row-resize; }
+.notes-handle::after { content: ''; position: absolute; border-radius: 2px; background: var(--line-soft); transition: background 0.15s; }
+.notes-handle[data-way='left']::after { inset: 20% 4px; }
+.notes-handle[data-way='top']::after { inset: 4px 20%; }
+.notes-handle:hover::after { background: var(--working); }
+.chart-zoom { display: flex; align-items: center; gap: 2px; }
+.chart-zoom[hidden] { display: none; }
+.chart-zoom .btn { min-width: 2em; padding: 3px 8px; }
+.chart-zoom-level { min-width: 3.4em; color: var(--muted); font: 0.9em var(--mono); text-align: right; }
+/* Chips stay narrow, so the card beyond them has room before the window's edge. */
+.split.full .flow-role { max-width: 200px; }
+.split > .flow-roles { z-index: 5; overflow: visible; }
+.split > .flow-card { z-index: 6; }
 
 .pane {
   --status: var(--faint);
@@ -428,14 +506,12 @@ circle.flow-node.active { fill: var(--working); stroke: var(--working); }
 .pane-close.armed { font-size: 12px; font-weight: 800; color: var(--ink); background: var(--danger); padding: 4px 11px; }
 
 @media (max-width: 900px) {
-  .topbar { flex-wrap: wrap; }
-  .new-session { order: 5; flex-basis: 100%; }
-  .new-session .resume-id { display: none; }
-  .stat-tokens { margin-left: 0; }
+  .app { grid-template-columns: 300px minmax(0, 1fr); }
+  .one-charts { grid-auto-flow: row; }
 }
 /* ── Confetti: a bot that just finished pops a burst once ── */
 .card { position: relative; }
-.confetti { position: absolute; left: 66px; top: 58px; width: 0; height: 0; pointer-events: none; z-index: 2; }
+.confetti { position: absolute; left: 40px; top: 34px; width: 0; height: 0; pointer-events: none; z-index: 2; }
 .confetti i {
   position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--working));
   animation: confetti-pop 1.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; animation-delay: var(--age, 0ms);
@@ -518,8 +594,18 @@ circle.flow-node.active { fill: var(--working); stroke: var(--working); }
 .flow-card-files li { color: var(--text); font: 12px/1.6 var(--mono); }
 .flow-card footer { color: var(--faint); font-size: 0.8em; }
 /* Hovering or pinning a part lights up its own lines and neighbours; the rest fades back. */
+.flow-svg.project .flow-edge.long { opacity: 0.3; } /* edges that skip steps stay in the background until a part is pointed at */
+.flow-svg.compact .flow-edge { stroke-width: 1.8; }
 .flow-svg.focusing .flow-edge, .flow-svg.focusing .flowing { opacity: 0.12; transition: opacity 0.15s; }
 .flow-svg.focusing .flow-edge.near { opacity: 1; stroke-width: 3.5; stroke: color-mix(in srgb, var(--c) 90%, white); }
 .flow-svg.focusing .flow-edge.loop.near { stroke: var(--danger); }
 .flow-svg.focusing .flow-node:not(.carded):not(.near) { opacity: 0.3; }
 .flow-svg.focusing .flow-node.near { opacity: 1; }
+
+/* While a card shows in the chart pane, the terminal behind it is dimmed and blurred so its text is not noise under the card and chips. */
+.terms::after { content: ''; position: absolute; inset: 0; z-index: 4; border-radius: var(--radius-lg); background: rgb(10 8 30 / 0.78); backdrop-filter: blur(5px); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.split.inspecting .terms::after { opacity: 1; }
+/* The same in the full view, where the notes lie over the bot list. */
+.sidebar { position: relative; }
+.sidebar::after { content: ''; position: absolute; inset: 0; z-index: 4; background: rgb(10 8 30 / 0.78); backdrop-filter: blur(5px); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.app:has(.split.full.inspecting[data-notes='left']) .sidebar::after { opacity: 1; }

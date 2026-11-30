@@ -97,7 +97,11 @@ export class Pane {
   /** Call after the element is in the DOM. */
   mount() {
     this.term.open(this.el.querySelector('.pane-term'));
-    this.resizeObserver = new ResizeObserver(() => this.refit());
+    // Resizes arrive in bursts (layout changes, dragging); fit once they settle, so the terminal is not resized on every one.
+    this.resizeObserver = new ResizeObserver(() => {
+      clearTimeout(this.refitTimer);
+      this.refitTimer = setTimeout(() => this.refit(), 80);
+    });
     this.resizeObserver.observe(this.el);
     this.refit();
   }
@@ -166,6 +170,7 @@ export class Pane {
   }
 
   destroy() {
+    clearTimeout(this.refitTimer);
     this.resizeObserver?.disconnect();
     this.term.dispose();
     this.el.remove();

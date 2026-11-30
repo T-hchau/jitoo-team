@@ -9,6 +9,11 @@
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <!-- One arrowhead for every full chart on the page. -->
+      <marker id="role-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+    </defs>
     <symbol id="mark" viewBox="0 0 32 32">
       <line x1="16" y1="2.5" x2="16" y2="8" style="stroke:#c9a23a;stroke-width:2;stroke-linecap:round"/>
       <circle cx="16" cy="3" r="2.6" style="fill:var(--attn)"/>
@@ -18,70 +23,105 @@
       <circle cx="19.5" cy="17.5" r="2" style="fill:var(--idle)"/>
     </symbol>
   </svg>
-  <header class="topbar">
-    <div class="brand">
-      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
-      <h1>Claude Team</h1>
+  <div id="app" class="app" data-mode="dashboard" data-sidebar="open">
+    <aside id="sidebar" class="sidebar" aria-label="Bots">
+      <header class="side-head">
+        <div class="brand">
+          <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+          <h1>Claude Team</h1>
+        </div>
+        <button type="button" id="new-bot-btn" class="btn primary">+ New bot</button>
+      </header>
+      <button type="button" id="attention" class="attention" hidden title="Jump to the next session waiting for you"></button>
+      <div class="side-scroll">
+        <div id="cards" class="cards"></div>
+        <div id="start" class="start" aria-label="Start another bot"></div>
+      </div>
+      <footer class="side-foot">
+        <span id="account" class="account"></span>
+        <div class="side-foot-row">
+          <div class="zoom" role="group" aria-label="Text size">
+            <button type="button" id="zoom-out" class="btn ghost" title="Smaller text (⌘−)" aria-label="Smaller text">A−</button>
+            <button type="button" id="zoom-reset" class="btn ghost zoom-level" title="Reset text size (⌘0)">100%</button>
+            <button type="button" id="zoom-in" class="btn ghost" title="Larger text (⌘+)" aria-label="Larger text">A+</button>
+          </div>
+          <span id="server-status" class="conn">connecting</span>
+        </div>
+      </footer>
+    </aside>
+    <div class="stage">
+      <main id="dashboard" class="layer dashboard" aria-label="Dashboard">
+        <section id="filters" class="filters" aria-label="Filter bots" hidden></section>
+        <div id="tiles" class="tiles"></div>
+        <div id="one" class="one" hidden></div>
+        <div class="empty-state">
+          <div id="empty-bot"></div>
+          <h2>No bots on shift</h2>
+          <p>Press <kbd>+ New bot</kbd> and pick a project folder to put a bot to work. Click a bot to talk to it.</p>
+        </div>
+      </main>
+      <section id="focus" class="layer focus" aria-label="Session" hidden>
+        <div class="focus-bar">
+          <button type="button" id="back" class="btn ghost back">← All bots</button>
+          <button type="button" id="side-toggle" class="btn ghost" aria-pressed="false" title="Hide the bot list to give the terminal the full width">⟨ Hide bots</button>
+          <div id="chart-switch" class="chart-switch" role="group" aria-label="Chart beside the terminal">
+            <button type="button" class="btn ghost" data-pick="feature">Feature flow</button>
+            <button type="button" class="btn ghost" data-pick="project">Project graph</button>
+            <button type="button" class="btn ghost" data-pick="hide">Hide</button>
+          </div>
+          <div id="chart-pos" class="chart-switch" role="group" aria-label="Where the chart sits">
+            <button type="button" class="btn ghost" data-pos="top">Top</button>
+            <button type="button" class="btn ghost" data-pos="bottom">Bottom</button>
+            <button type="button" class="btn ghost" data-pos="left">Left</button>
+            <button type="button" class="btn ghost" data-pos="right">Right</button>
+          </div>
+        </div>
+        <div id="split" class="split">
+          <div id="terms" class="terms"></div>
+          <div id="divider" class="divider" role="separator" aria-orientation="vertical" aria-label="Resize the chart" tabindex="0"></div>
+          <aside id="chart-pane" class="chart-pane" aria-label="Live chart">
+            <div class="chart-head">
+              <p id="chart-caption" class="tile-caption"></p>
+              <div id="chart-dir" class="chart-zoom" role="group" aria-label="Direction" hidden>
+                <button type="button" class="btn ghost" data-dir="across" title="A wide drawing">Horizontal</button>
+                <button type="button" class="btn ghost" data-dir="down" title="A tall drawing">Vertical</button>
+              </div>
+              <div id="chart-zoom" class="chart-zoom" role="group" aria-label="Zoom" hidden>
+                <button type="button" class="btn ghost" data-zoom="out" title="Zoom out 10% (−)" aria-label="Zoom out">−</button>
+                <button type="button" class="btn ghost" data-zoom="fit" title="Fit the whole chart (0)">Fit</button>
+                <button type="button" class="btn ghost" data-zoom="in" title="Zoom in 10% (+)" aria-label="Zoom in">+</button>
+                <span id="chart-zoom-level" class="chart-zoom-level" aria-live="polite">100%</span>
+              </div>
+              <button type="button" id="chart-fit" class="btn ghost" aria-pressed="false" title="Shrink the whole chart to fit this pane">Fit all</button>
+              <button type="button" id="chart-full" class="btn ghost" aria-pressed="false" title="Hide the terminal and give the chart the whole area (Esc to leave)">Full view</button>
+            </div>
+            <div id="chart-holder" class="chart-holder"></div>
+            <div id="notes-handle" class="notes-handle" role="separator" title="Drag to make room for the notes bigger or smaller" hidden></div>
+            <p id="chart-notes" class="flow-notes" hidden></p>
+          </aside>
+          <div id="pane-roles" class="flow-roles" aria-hidden="true"><svg class="flow-role-leaders"><g></g></svg></div>
+          <aside id="pane-card" class="flow-card" hidden></aside>
+        </div>
+      </section>
     </div>
+  </div>
+  <dialog id="new-bot" class="new-bot" aria-label="New bot">
     <form id="new-session" class="new-session">
+      <h2>New bot</h2>
       <input id="cwd" name="cwd" list="recent-projects" placeholder="Project folder: browse or pick a recent one" autocomplete="off" spellcheck="false" required>
       <datalist id="recent-projects"></datalist>
-      <button type="button" id="browse" class="btn ghost">Browse…</button>
-      <input id="resume-id" name="resumeId" class="resume-id" placeholder="Resume by session id" autocomplete="off" spellcheck="false">
-      <button type="button" id="history-toggle" class="btn ghost" aria-expanded="false" title="Past sessions for this folder">History</button>
-      <button type="submit" class="btn primary">Start session</button>
+      <div class="new-row">
+        <button type="button" id="browse" class="btn ghost">Browse…</button>
+        <input id="resume-id" name="resumeId" class="resume-id" placeholder="Resume by session id" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="new-row">
+        <button type="button" id="history-toggle" class="btn ghost" aria-expanded="false" title="Past sessions for this folder">History</button>
+        <button type="button" id="new-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn primary">Start session</button>
+      </div>
+      <span id="form-error" class="error" role="alert"></span>
     </form>
-    <span id="form-error" class="error" role="alert"></span>
-    <button type="button" id="attention" class="attention" hidden title="Jump to the next session waiting for you"></button>
-    <span id="account" class="account"></span>
-    <div class="zoom" role="group" aria-label="Text size">
-      <button type="button" id="zoom-out" class="btn ghost" title="Smaller text (⌘−)" aria-label="Smaller text">A−</button>
-      <button type="button" id="zoom-reset" class="btn ghost zoom-level" title="Reset text size (⌘0)">100%</button>
-      <button type="button" id="zoom-in" class="btn ghost" title="Larger text (⌘+)" aria-label="Larger text">A+</button>
-    </div>
-    <span id="server-status" class="conn">connecting</span>
-  </header>
-  <section id="history" class="history" aria-label="Past sessions" hidden></section>
-  <div class="stage">
-    <main id="overview" class="layer overview">
-      <section id="summary" class="summary" aria-label="Summary" hidden></section>
-      <div id="cards" class="cards-grid"></div>
-      <div class="empty-state">
-        <div id="empty-bot"></div>
-        <h2>No bots on shift</h2>
-        <p>Pick a project folder above and press <kbd>Start session</kbd> to put a bot to work. Click a bot's card to talk to it.</p>
-      </div>
-    </main>
-    <section id="focus" class="layer focus" aria-label="Session" hidden>
-      <div class="focus-bar">
-        <button type="button" id="back" class="btn ghost back">← Overview</button>
-        <div id="switcher" class="switcher" aria-label="Switch session"></div>
-      </div>
-      <div id="terms" class="terms"></div>
-    </section>
-  </div>
-  <dialog id="flow-view" class="flow-view" aria-labelledby="flow-view-title">
-    <div class="flow-view-body">
-      <header class="flow-view-head">
-        <div>
-          <h2 id="flow-view-title"></h2>
-          <p id="flow-view-sub" class="flow-view-sub"></p>
-        </div>
-        <div class="flow-zoom" role="group" aria-label="Zoom">
-          <button type="button" class="btn ghost" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
-          <button type="button" class="btn ghost flow-zoom-fit" data-zoom="fit" title="Fit the whole chart (0)">Fit</button>
-          <button type="button" class="btn ghost" data-zoom="in" title="Zoom in (+). Or hold ⌘ and scroll, or pinch" aria-label="Zoom in">+</button>
-          <span id="flow-zoom-level" class="flow-zoom-level" aria-live="polite">100%</span>
-        </div>
-        <button type="button" id="flow-view-close" class="btn ghost" aria-label="Close">×</button>
-      </header>
-      <div id="flow-view-tabs" class="flow-view-tabs" role="tablist" aria-label="Chart"></div>
-      <div id="flow-view-chart" class="flow-view-chart"></div>
-      <p id="flow-view-notes" class="flow-notes" hidden></p>
-      <p class="flow-legend"><span class="key active">current</span><span class="key visited">visited</span><span class="key todo">not yet</span><span class="flow-hint">Hover a box to see what it does, its files and the role of each line; click to pin.</span></p>
-      <div id="flow-roles" class="flow-roles" aria-hidden="true"><svg class="flow-role-leaders"><defs><marker id="role-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g></svg></div>
-      <aside id="flow-card" class="flow-card" hidden></aside>
-    </div>
+    <section id="history" class="history" aria-label="Past sessions" hidden></section>
   </dialog>
   <script type="module" src="/app.js"></script>
 </body>

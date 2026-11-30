@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { flowSource, TOUCHED_MAX, touchedFile } from '../src/status/sources/flow.js';
-import { CHART_ZOOM, HUB_LINKS, activeLabel, chartCaption, clampChartZoom, crossingPairs, designNotes, stepChartZoom, chartFor, chartTabs, escapeXml, flowingEdges, flowSvg, isWorking, layoutFlow, linkFlow, linkProject, nodeCard, edgeRole, wrapLabel } from '../public/flow.js';
+import { HUB_LINKS, PANE_SCALE, paneFit, activeLabel, chartCaption, crossingPairs, designNotes, chartFor, escapeXml, flowingEdges, flowSvg, isWorking, layoutFlow, linkFlow, linkProject, nodeCard, edgeRole, wrapLabel } from '../public/flow.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
 const pre = (tool_name, tool_input, cwd = '/proj') => hook('PreToolUse', { tool_name, tool_input, cwd });
@@ -163,16 +163,6 @@ test('chartCaption: the project graph names the last part, or says idle', () => 
   assert.deepEqual(chartCaption('project', { ...p, activeId: 'ghost' }), { title: 'Project', line: 'idle' }, 'an id not in the graph');
 });
 
-test('chartTabs: one tab per chart the bot has, feature first', () => {
-  const f = featLink('front');
-  const p = linkProject([], project, f);
-  assert.deepEqual(chartTabs({ feature: f, project: p }), [{ kind: 'feature', label: 'Feature' }, { kind: 'project', label: 'Project' }]);
-  assert.deepEqual(chartTabs({ feature: null, project: p }), [{ kind: 'project', label: 'Project' }]);
-  assert.deepEqual(chartTabs({ feature: f, project: null }), [{ kind: 'feature', label: 'Feature' }]);
-  assert.deepEqual(chartTabs({ feature: null, project: null }), []);
-  assert.deepEqual(chartTabs(undefined), [], 'a session that is gone');
-});
-
 const ids = (...list) => list.map((id) => ({ id, label: id, files: [] }));
 const cols = (layout) => Object.fromEntries(Object.entries(layout.place).map(([id, p]) => [id, p.col]));
 
@@ -289,31 +279,6 @@ test('flowSvg live: a flowing path over each edge into the active step, in phase
   assert.ok(!flowSvg(link).includes('flowing'), 'still by default');
   assert.ok(!flowSvg(link, { live: false, phase: 5 }).includes('flowing'));
   assert.equal((flowSvg(link, { mini: true, live: true }).match(/class="flowing"/g) ?? []).length, 1, 'mini charts flow too');
-});
-
-test('stepChartZoom: 10% a click, from fit (1) to the closest view (4)', () => {
-  assert.equal(stepChartZoom(1, 1), 1.1);
-  assert.equal(stepChartZoom(1.1, 1), 1.2);
-  assert.equal(stepChartZoom(1.2, -1), 1.1);
-  assert.equal(stepChartZoom(1, -1), 1, 'fit is as far out as it goes');
-  assert.equal(stepChartZoom(CHART_ZOOM.max, 1), CHART_ZOOM.max, 'the closest view is as far in as it goes');
-  let z = 1;
-  for (let i = 0; i < 7; i++) z = stepChartZoom(z, 1);
-  assert.equal(z, 1.7, 'repeated clicks stay on round numbers');
-});
-
-test('stepChartZoom: from between steps (after a pinch), a click lands on the next round step', () => {
-  assert.equal(stepChartZoom(1.73, 1), 1.8);
-  assert.equal(stepChartZoom(1.73, -1), 1.7);
-  assert.equal(stepChartZoom(99, -1), 3.9, 'an out-of-range zoom is clamped first');
-});
-
-test('clampChartZoom: keeps a zoom between fit and the closest view', () => {
-  assert.equal(clampChartZoom(2.5), 2.5);
-  assert.equal(clampChartZoom(0.3), 1);
-  assert.equal(clampChartZoom(50), CHART_ZOOM.max);
-  assert.equal(clampChartZoom(NaN), 1);
-  assert.equal(clampChartZoom(undefined), 1);
 });
 
 // ── Phase 8: layout without crossings, colours, the design check and the node card ──
@@ -500,4 +465,36 @@ test('layoutFlow: a node nothing feeds sits just before the node it feeds', () =
   const layout = layoutFlow(ids('a', 'b', 'c', 'd', 'x'), [['a', 'b'], ['b', 'c'], ['c', 'd'], ['x', 'd']]);
   assert.equal(layout.place.x.col, 2);
   assert.deepEqual(layout.via, {}, 'no long edge left');
+});
+
+test('paneFit: a wide chart in a short pane runs across or down, whichever is bigger; the full view fits everything', () => {
+  const flow = { feature: 'f', nodes: ['a', 'b', 'c'].map((id) => ({ id, label: id, files: [] })), edges: [['a', 'b'], ['b', 'c']] };
+  assert.equal(paneFit(flow, 900, 200).vertical, false, 'a wide, short pane: left to right');
+  assert.equal(paneFit(flow, 200, 900).vertical, true, 'a tall, narrow pane: top to bottom');
+  const big = { ...flow, nodes: Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, label: `n${i}`, files: [] })), edges: [] };
+  assert.equal(paneFit(big, 300, 200).scale, PANE_SCALE.min, 'readable text wins, the pane scrolls');
+  assert.ok(paneFit(big, 300, 200, { fitAll: true }).scale < PANE_SCALE.min, 'fit all shrinks below it');
+  const full = paneFit(flow, 900, 700, { full: true });
+  assert.equal(full.compact, false);
+  assert.ok(full.scale <= PANE_SCALE.fullMax);
+});
+
+test('paneFit: direction forces the steps across or down, auto picks the better fit', () => {
+  const flow = { feature: 'f', nodes: ['a', 'b', 'c'].map((id) => ({ id, label: id, files: [] })), edges: [['a', 'b'], ['b', 'c']] };
+  assert.equal(paneFit(flow, 900, 200, { direction: 'down' }).vertical, true);
+  assert.equal(paneFit(flow, 200, 900, { direction: 'across' }).vertical, false);
+  assert.equal(paneFit(flow, 900, 200, { direction: 'auto' }).vertical, false);
+});
+
+test('paneFit: vertical is the tall drawing and horizontal the wide one, whichever way the steps have to run', () => {
+  const node = (id) => ({ id, label: id, files: [] });
+  const chain = { feature: 'f', nodes: ['a', 'b', 'c', 'd'].map(node), edges: [['a', 'b'], ['b', 'c'], ['c', 'd']] };
+  assert.equal(paneFit(chain, 600, 600, { direction: 'down' }).vertical, true, 'a chain is tall when its steps run down');
+  assert.equal(paneFit(chain, 600, 600, { direction: 'down' }).tall, true);
+  // Eight boxes feeding one: run down they make a wide drawing, so the tall one runs across.
+  const fan = { feature: 'f', nodes: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'z'].map(node), edges: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => [id, 'z']) };
+  const tall = paneFit(fan, 600, 600, { direction: 'down' });
+  assert.deepEqual([tall.vertical, tall.tall], [false, true], 'steps across, drawing tall');
+  const wide = paneFit(fan, 600, 600, { direction: 'across' });
+  assert.deepEqual([wide.vertical, wide.tall], [true, false], 'steps down, drawing wide');
 });

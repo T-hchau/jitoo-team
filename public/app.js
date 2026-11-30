@@ -1,18 +1,45 @@
-// Page entry: one WebSocket for all sessions, a form to start them, the overview of session cards,
-// and the 1:1 view that shows one session's terminal full screen.
+// Page entry: one WebSocket for all sessions, a form to start them, a sidebar of bot cards, and a
+// main area that shows either the dashboard (every bot's chart) or one bot's terminal with its chart.
 import { Pane } from './pane.js';
 import { ACCOUNT_WIDGETS, renderWidgets } from './widgets.js';
-import { filterByLane, pausedSession, renderCards, renderSummary, renderSwitcher, tickDurations } from './overview.js';
+import { filterByLane, pausedSession } from './overview.js';
+import { renderCards, renderFilters, renderStart } from './sidebar.js';
+import { createInspector, cardBeside } from './inspector.js';
+import { renderChartPane, renderOne, renderTiles } from './dashboard.js';
+import { tickDurations } from './dom.js';
+import { CHART_ZOOM, SPLIT_KEYS, SPLIT_RANGE, chartFraction, dividerShift, isSideways, loadView, modeOf, pickChart, saveView, stepChartZoom } from './layout.js';
 import { setupZoom, termFontSize } from './zoom.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
-import { CHART_ZOOM, chartCaption, edgeRole, chartFor, chartTabs, clampChartZoom, designNotes, flowSvg, isWorking, linkFlow, linkProject, nodeCard, stepChartZoom } from './flow.js';
+import { chartFor, designNotes, linkFlow, linkProject } from './flow.js';
 
-const overviewEl = document.getElementById('overview');
+const appEl = document.getElementById('app');
+const dashboardEl = document.getElementById('dashboard');
+const tilesEl = document.getElementById('tiles');
+const oneEl = document.getElementById('one');
 const focusEl = document.getElementById('focus');
 const cardsEl = document.getElementById('cards');
-const summaryEl = document.getElementById('summary');
-const switcherEl = document.getElementById('switcher');
+const filtersEl = document.getElementById('filters');
+const startEl = document.getElementById('start');
+const newBotDialog = document.getElementById('new-bot');
+const splitEl = document.getElementById('split');
+const dividerEl = document.getElementById('divider');
+const sideToggle = document.getElementById('side-toggle');
+const chartSwitch = document.getElementById('chart-switch');
+const chartPane = { caption: document.getElementById('chart-caption'), holder: document.getElementById('chart-holder') };
+const chartAside = document.getElementById('chart-pane');
+const chartPos = document.getElementById('chart-pos');
+const chartFitBtn = document.getElementById('chart-fit');
+const chartFullBtn = document.getElementById('chart-full');
+const chartDirEl = document.getElementById('chart-dir');
+const chartZoomEl = document.getElementById('chart-zoom');
+const chartZoomLevel = document.getElementById('chart-zoom-level');
+const notesHandle = document.getElementById('notes-handle');
+const chartNotes = document.getElementById('chart-notes');
+let chartDir = 'auto'; // the full view's steps: 'across', 'down', or whichever fits better
+let chartZoom = 1; // the full view's zoom, a multiple of the fitted size
+let chartFull = false; // the chart has the whole area and the terminal is covered (the terminal keeps its size)
+let chartFit = false; // the pane's chart shrunk to show everything, not kept readable
 const termsEl = document.getElementById('terms');
 const backBtn = document.getElementById('back');
 const statusEl = document.getElementById('server-status');
@@ -26,29 +53,78 @@ const historyToggle = document.getElementById('history-toggle');
 const browseBtn = document.getElementById('browse');
 const recentList = document.getElementById('recent-projects');
 const attentionBtn = document.getElementById('attention');
-const flowView = document.getElementById('flow-view');
-const flowViewTitle = document.getElementById('flow-view-title');
-const flowViewSub = document.getElementById('flow-view-sub');
-const flowViewChart = document.getElementById('flow-view-chart');
-const flowViewTabs = document.getElementById('flow-view-tabs');
-const flowZoomLevel = document.getElementById('flow-zoom-level');
-const flowViewNotes = document.getElementById('flow-view-notes');
-const flowCard = document.getElementById('flow-card');
-const flowRoles = document.getElementById('flow-roles');
 
 const panes = new Map();
+
+/** Pointing at a box shows its card and role chips (inspector.js). They go outside the chart, so they cover nothing they explain: over the terminal, or in the full view's right-hand column. */
+const TERMINAL_SIDE = { right: 'left', left: 'right', top: 'below', bottom: 'above' };
+const paneInspector = createInspector({
+  chart: chartPane.holder,
+  body: splitEl,
+  card: document.getElementById('pane-card'),
+  roles: document.getElementById('pane-roles'),
+  context() {
+    const session = sessions().find((s) => s.id === openId);
+    const kind = chartPane.holder.dataset.kind;
+    const link = kind ? session?.charts?.[kind] : null;
+    return link ? { link, cwd: session.cwd, project: kind === 'project' } : null;
+  },
+  // Full view: the notes go to the left of the chart, over the bot list (or its empty column when the list is hidden), so they cover none of the graph.
+  cardRule: (box, body) => (chartFull
+    ? cardBeside(box, wholeWindow(body), visibleGraph(), notesSide()) // from the graph's own edge, not the empty margin around it
+    : cardBeside(box, body, chartAside.getBoundingClientRect(), TERMINAL_SIDE[view.pos])),
+  bounds: (body) => (chartFull ? wholeWindow(body) : body), // chips may sit over the terminal, or the bot list, too
+});
+/** The part of the graph that shows in the full view: its own edges, cut to the scrolled area. */
+function visibleGraph() {
+  const holder = chartPane.holder.getBoundingClientRect();
+  const graph = (chartPane.holder.querySelector('svg') ?? chartPane.holder).getBoundingClientRect();
+  return { left: Math.max(graph.left, holder.left), right: Math.min(graph.right, holder.right), top: Math.max(graph.top, holder.top), bottom: Math.min(graph.bottom, holder.bottom) };
+}
+/** `body` widened left to the window's edge, so notes may lie over the bot list. */
+const wholeWindow = (body) => ({ left: 0, right: body.right, top: 0, bottom: body.bottom, width: body.right, height: body.bottom });
+/** Where the full view's notes go: left of a tall chart (over the bot list when it shows), above a wide one. */
+const notesSide = () => (chartPane.holder.dataset.tall === 'true' ? 'left' : 'above');
+/** Show the handle on the edge of the notes room (left of a chart running down, above one running across), or hide it. */
+function placeNotesHandle(on) {
+  notesHandle.hidden = !on;
+  if (!on) return;
+  const down = chartPane.holder.dataset.tall === 'true';
+  const [pane, holder] = [chartAside.getBoundingClientRect(), chartPane.holder.getBoundingClientRect()];
+  notesHandle.dataset.way = down ? 'left' : 'top';
+  Object.assign(notesHandle.style, down
+    ? { left: `${holder.left - pane.left - 12}px`, top: `${holder.top - pane.top}px`, width: '12px', height: `${holder.height}px` }
+    : { left: `${holder.left - pane.left}px`, top: `${holder.top - pane.top - 12}px`, width: `${holder.width}px`, height: '12px' });
+}
+notesHandle.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  notesHandle.setPointerCapture(e.pointerId);
+  const way = notesHandle.dataset.way;
+  const holder = chartPane.holder.getBoundingClientRect();
+  const base = way === 'left' ? holder.left - notesRoom.left : holder.top - notesRoom.top; // where the room starts
+  const most = way === 'left' ? innerWidth * 0.6 : innerHeight * 0.7;
+  let queued = false;
+  const move = (ev) => {
+    notesRoom[way] = Math.round(Math.min(most, Math.max(240, (way === 'left' ? ev.clientX : ev.clientY) - base)));
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; render(); });
+  };
+  const done = () => {
+    notesHandle.removeEventListener('pointermove', move);
+    notesHandle.removeEventListener('pointerup', done);
+  };
+  notesHandle.addEventListener('pointermove', move);
+  notesHandle.addEventListener('pointerup', done);
+});
+/** Room kept for the notes when the bot list is hidden (nothing else to put them over). */
+const NOTES_ROOM = { left: 420, top: 260 };
+const notesRoom = { ...NOTES_ROOM }; // dragged by hand at the handle between the notes room and the chart
+
 let socket;
 let termFont = termFontSize(1);
 /** Charts per session folder, as sent by the server: { list: feature charts, project: graph|null }. */
 const flowsByCwd = new Map();
-/** Id of the session whose chart is open full size, or null, and the tab shown ('feature'|'project'). */
-let flowViewId = null;
-let flowViewKind = null;
-/** Zoom of the full view: 1 fits the whole chart (see CHART_ZOOM). */
-let flowZoom = 1;
-/** The node whose card shows in the full view, and whether a click pinned it there. */
-let cardId = null;
-let cardPinned = false;
 
 const conn = {
   send(msg) {
@@ -65,7 +141,7 @@ function chartsOf(p) {
   const { list, project } = flowsByCwd.get(p.cwd) ?? {};
   const feature = linkFlow(touched, list);
   const charts = { feature, project: linkProject(touched, project, feature) };
-  return { charts, chart: chartFor(p.exited ? 'stopped' : p.state?.status, charts.feature, charts.project) };
+  return { project, charts, chart: chartFor(p.exited ? 'stopped' : p.state?.status, charts.feature, charts.project) };
 }
 
 /** Saved sessions with no terminal (from an earlier run), as the server last sent them. */
@@ -79,13 +155,11 @@ const sessions = () => [
   })),
   ...pausedList.map(pausedSession).map((s) => ({ ...s, ...chartsOf(s) })),
 ];
-/** Sessions with a terminal, for the 1:1 switcher. */
-const openable = (list) => list.filter((s) => !s.paused);
 
 /** What a card's buttons do. */
 const cardActions = {
   open: (id) => openSession(id),
-  flow: (id) => openFlow(id),
+  flow: (id, kind) => openChartFull(id, kind),
   resume: (s) => resumePane(s),
   drawGraph: (s) => conn.send({ type: 'draw-graph', id: s.id }),
   forget: (s) => fetch(`/api/dormant?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' }),
@@ -98,422 +172,132 @@ function setLaneFilter(id) {
   render();
 }
 
-/** Redraw everything derived from session state: cards, stats, switcher, attention. */
+/** Saved view: sidebar open or hidden, the chart beside the terminal, the divider position. */
+let view = loadView(localStorage);
+function setView(changes) {
+  view = { ...view, ...changes };
+  view.split = Math.min(SPLIT_RANGE.max, Math.max(SPLIT_RANGE.min, view.split));
+  saveView(localStorage, view);
+  applyView();
+  render();
+}
+
+/** Recent folders from the server, for "Start another bot". */
+let recentFolders = [];
+
+/** Redraw everything derived from session state: sidebar, the main area, attention. */
 function render() {
   const list = sessions();
-  const view = filterByLane(list, laneFilter);
-  laneFilter = view.filter; // clears itself once that lane empties
-  renderSummary(summaryEl, list, laneFilter, setLaneFilter);
-  renderCards(cardsEl, view.items, cardActions);
-  renderFlowView(list);
-  renderSwitcher(switcherEl, openable(list), openId, openSession);
-  cardsEl.hidden = list.length === 0; // the napping bot says it better than an empty grid
-  overviewEl.classList.toggle('empty', list.length === 0);
+  const shown = filterByLane(list, laneFilter);
+  laneFilter = shown.filter; // clears itself once that lane empties
+  renderFilters(filtersEl, list, laneFilter, setLaneFilter);
+  renderCards(cardsEl, shown.items, cardActions, openId, laneFilter);
+  renderStart(startEl, recentFolders, list.map((s) => s.cwd), { onStart: startFolder, onBrowse: openNewBot });
+  startEl.hidden = list.length > 1;
+  // Only the visible half is redrawn. The terminal's half does no chart work on terminal output.
+  if (openId) renderBotView(list);
+  else renderDashboard(list, shown.items);
   syncAttention();
 }
 
-/** Show one session full screen. Every terminal stays mounted so output keeps streaming. */
+function renderDashboard(list, items) {
+  dashboardEl.classList.toggle('empty', list.length === 0);
+  const one = list.length === 1;
+  tilesEl.hidden = one || list.length === 0;
+  oneEl.hidden = !one;
+  if (one) renderOne(oneEl, list[0], cardActions);
+  else renderTiles(tilesEl, items, cardActions);
+}
+
+const hadChart = new Set();
+
+/** The bot view's chart: the one picked (or the automatic one), its caption, and its last actions. */
+function renderBotView(list) {
+  const session = list.find((s) => s.id === openId);
+  if (!session) return;
+  const kind = pickChart(session.charts, view.chart, session.chart?.kind);
+  // The chart area stays once a bot has had a chart. A bot rewriting its chart file makes the chart vanish for an instant,
+  // and collapsing the area would resize the terminal back and forth under its streaming output.
+  if (kind) hadChart.add(session.id);
+  const hidden = view.chart === 'hide' || (!kind && !hadChart.has(session.id));
+  splitEl.classList.toggle('no-chart', hidden);
+  const full = chartFull && !hidden;
+  splitEl.classList.toggle('full', full); // before the chart is measured
+  chartFullBtn.setAttribute('aria-pressed', String(full));
+  chartFullBtn.textContent = full ? 'Back to terminal' : 'Full view';
+  chartFitBtn.hidden = full; // the full view always fits everything, then zooms
+  chartZoomEl.hidden = chartDirEl.hidden = !full;
+  for (const b of chartDirEl.querySelectorAll('[data-dir]')) b.setAttribute('aria-pressed', String(b.dataset.dir === chartDir));
+  chartZoomLevel.textContent = `${Math.round(chartZoom * 100)}%`;
+  for (const b of chartZoomEl.querySelectorAll('[data-zoom]')) b.disabled = b.dataset.zoom === 'in' ? chartZoom >= CHART_ZOOM.max : chartZoom <= CHART_ZOOM.min;
+  // Loops, hubs and crossings of the project graph: shown with the big chart.
+  const notes = full && kind === 'project' ? designNotes(session.charts.project.flow) : null;
+  chartNotes.hidden = !notes;
+  if (notes) {
+    chartNotes.textContent = notes.text;
+    chartNotes.classList.toggle('clean', notes.clean);
+  }
+  if (hidden) paneInspector.hide();
+  else if (renderChartPane(chartPane, session, kind, { fitAll: chartFit, full, zoom: chartZoom, reserve: full ? { left: view.sidebar ? 0 : notesRoom.left, top: notesRoom.top } : null, // the bot list is the left room, when it shows
+    // Beside the terminal the position decides: left and right run down, top and bottom run across. The full view lets you choose.
+    direction: full ? chartDir : isSideways(view.pos) ? 'down' : 'across' })) paneInspector.refresh();
+  const side = notesSide();
+  splitEl.dataset.notes = side;
+  placeNotesHandle(full && !hidden && (side === 'above' || !view.sidebar)); // after the chart is laid out
+  paneInspector.place(); // the chart may have moved (its room was dragged, a zoom) without a redraw: a showing card and its chips follow it
+  for (const b of chartSwitch.querySelectorAll('[data-pick]')) {
+    const pick = b.dataset.pick;
+    b.disabled = pick !== 'hide' && !session.charts[pick];
+    b.setAttribute('aria-pressed', String(pick === 'hide' ? hidden : !hidden && pick === kind));
+  }
+}
+
+/** Apply the saved view to the page (the sidebar only hides while a bot is open). */
+function applyView() {
+  appEl.dataset.sidebar = openId && !view.sidebar ? 'closed' : 'open';
+  appEl.dataset.mode = modeOf(openId, [...panes.keys()]);
+  sideToggle.textContent = view.sidebar ? '⟨ Hide bots' : 'Show bots ⟩';
+  sideToggle.setAttribute('aria-pressed', String(!view.sidebar));
+  splitEl.style.setProperty('--split', String(view.split));
+  splitEl.dataset.pos = view.pos;
+  dividerEl.setAttribute('aria-orientation', isSideways(view.pos) ? 'vertical' : 'horizontal');
+  for (const b of chartPos.querySelectorAll('[data-pos]')) b.setAttribute('aria-pressed', String(b.dataset.pos === view.pos));
+}
+
+/** Show one session's terminal with its chart. Every terminal stays mounted so output keeps streaming. */
 function openSession(id) {
   const pane = panes.get(id);
   if (!pane) return;
   openId = id;
   history.replaceState(null, '', `#session=${encodeURIComponent(id)}`);
   for (const p of panes.values()) p.setActive(p === pane);
-  overviewEl.hidden = true;
+  dashboardEl.hidden = true;
   focusEl.hidden = false;
-  renderSwitcher(switcherEl, openable(sessions()), openId, openSession);
+  applyView();
+  render();
   pane.reveal();
 }
 
-function showOverview() {
+function showDashboard() {
   const was = openId;
   openId = null;
-  for (const p of panes.values()) p.setActive(false); // the overview sets no terminal sizes
+  chartFull = false;
+  for (const p of panes.values()) p.setActive(false); // the dashboard sets no terminal sizes
   history.replaceState(null, '', location.pathname);
   focusEl.hidden = true;
-  overviewEl.hidden = false;
+  dashboardEl.hidden = false;
+  applyView();
+  render();
   if (was) cardsEl.querySelector(`[data-id="${CSS.escape(was)}"]`)?.focus();
 }
 
-/** Open a bot's chart full size, on the tab its card shows; it follows the bot live until closed. */
-function openFlow(id) {
-  const list = sessions();
-  flowViewId = id;
-  flowViewKind = list.find((s) => s.id === id)?.chart?.kind ?? null;
-  flowZoom = 1; // every chart opens fitted
-  renderFlowView(list);
-  if (flowViewId && !flowView.open) flowView.showModal();
-  zoomFlow(() => {}); // size it now that it is shown, and sync the zoom controls
+/** Open a bot with its chart filling the area (terminal covered), on chart `kind` if it has one. */
+function openChartFull(id, kind = null) {
+  chartFull = true;
+  chartZoom = 1;
+  if (kind) view = { ...view, chart: kind };
+  openSession(id);
 }
-
-/**
- * Change the full view's zoom or chart (`update`) while keeping the point under `anchor`
- * (pointer coordinates; default the middle of the view) where it was. At 1 the chart fits the
- * view (CSS caps its size); zoomed, it is drawn wider than that and the view scrolls.
- */
-function zoomFlow(update, anchor = null) {
-  const box = flowViewChart;
-  const rect = box.getBoundingClientRect();
-  const ax = anchor ? anchor.x - rect.left : box.clientWidth / 2;
-  const ay = anchor ? anchor.y - rect.top : box.clientHeight / 2;
-  const fx = (box.scrollLeft + ax) / (box.scrollWidth || 1);
-  const fy = (box.scrollTop + ay) / (box.scrollHeight || 1);
-  update();
-  const svg = box.querySelector('svg');
-  if (svg) {
-    const vb = svg.viewBox.baseVal;
-    svg.classList.remove('zoomed');
-    svg.style.width = '';
-    // Fitted, the chart fills the view, growing up to FIT_GROW times its natural size.
-    svg.style.maxWidth = `${vb.width * FIT_GROW}px`;
-    svg.style.maxHeight = `${vb.height * FIT_GROW}px`;
-    if (flowZoom > 1) {
-      // The fitted drawing's width: the box is letterboxed to the chart's shape.
-      const { width, height } = svg.getBoundingClientRect();
-      const fitted = vb.height ? Math.min(width, (height * vb.width) / vb.height) : width;
-      svg.classList.add('zoomed');
-      svg.style.maxWidth = svg.style.maxHeight = 'none';
-      svg.style.width = `${fitted * flowZoom}px`;
-    }
-  }
-  box.scrollLeft = fx * box.scrollWidth - ax;
-  box.scrollTop = fy * box.scrollHeight - ay;
-  placeOverlay();
-  flowZoomLevel.textContent = `${Math.round(flowZoom * 100)}%`;
-  for (const b of flowView.querySelectorAll('[data-zoom]')) {
-    b.disabled = b.dataset.zoom === 'in' ? flowZoom >= CHART_ZOOM.max : flowZoom <= 1;
-  }
-}
-
-/** How far a small chart grows to fill the full view before it stops (it would just look blown up). */
-const FIT_GROW = 2.5;
-
-const ZOOM_ACTIONS = { in: (z) => stepChartZoom(z, 1), out: (z) => stepChartZoom(z, -1), fit: () => 1 };
-const ZOOM_KEYS = { '+': 'in', '=': 'in', '-': 'out', '0': 'fit' };
-const zoomBy = (action) => zoomFlow(() => { flowZoom = ZOOM_ACTIONS[action](flowZoom); });
-
-function renderFlowView(list) {
-  if (flowViewId === null) return;
-  const session = list.find((s) => s.id === flowViewId);
-  const tabs = chartTabs(session?.charts);
-  if (!tabs.length) {
-    flowView.close();
-    return;
-  }
-  // The chosen tab holds while the view is open; it moves only if that chart disappears.
-  if (!tabs.some((t) => t.kind === flowViewKind)) flowViewKind = tabs[0].kind;
-  renderFlowTabs(tabs);
-  const link = session.charts[flowViewKind];
-  const { title, line } = chartCaption(flowViewKind, link);
-  flowViewTitle.textContent = title;
-  flowViewSub.textContent = `${session.name} · ${line}`;
-  // Chart text is escaped by flowSvg. No phase: the markup only changes when the chart does.
-  const project = flowViewKind === 'project';
-  const markup = flowSvg(link, { project, live: !session.exited && isWorking(session.state?.status) });
-  if (flowViewChart.dataset.markup !== markup) {
-    // A live chart redraws as the bot moves on; the zoom and the spot you look at stay put.
-    zoomFlow(() => {
-      flowViewChart.innerHTML = markup;
-      flowViewChart.dataset.markup = markup;
-    });
-  }
-  const notes = project ? designNotes(link.flow) : null;
-  flowViewNotes.hidden = !notes;
-  if (notes) {
-    flowViewNotes.textContent = notes.text;
-    flowViewNotes.classList.toggle('clean', notes.clean);
-  }
-  showCard(cardId, cardPinned); // the box may have moved or changed
-}
-
-/**
- * What a lit line says about its role, seen from node `id`: what goes across it as the chart
- * says, else just which way it runs. A two-way line says both.
- */
-function roleText(flow, id, from, to, both) {
-  const said = [edgeRole(flow, [from, to]), both ? edgeRole(flow, [to, from]) : null].filter(Boolean);
-  if (said.length) return said.join(' · ');
-  if (both) return 'both ways';
-  return from === id ? 'feeds' : 'takes from';
-}
-
-/**
- * Light up node `id` (null: none), its own lines and the nodes at their other ends; the rest of
- * the chart fades, so one part's links stand out in a busy graph. Each lit line gets a chip
- * with its role (placed by placeOverlay). Chip text goes in with textContent: bots write it.
- */
-function lightUp(id, flow) {
-  const svg = flowViewChart.querySelector('svg');
-  for (const chip of flowRoles.querySelectorAll('.flow-role')) chip.remove();
-  flowRoles.querySelector('svg g').replaceChildren();
-  if (!svg) return;
-  svg.classList.toggle('focusing', id !== null);
-  for (const el of svg.querySelectorAll('.carded, .near')) el.classList.remove('carded', 'near');
-  if (id === null) return;
-  const ends = new Set([id]);
-  for (const edge of svg.querySelectorAll('.flow-edge[data-from]')) {
-    const { from, to } = edge.dataset;
-    if (from !== id && to !== id) continue;
-    edge.classList.add('near');
-    ends.add(from).add(to);
-    const chip = document.createElement('span');
-    const hue = [...edge.classList].find((c) => c.startsWith('hue-'));
-    chip.className = `flow-role${hue ? ` ${hue}` : ''}${edge.classList.contains('loop') ? ' loop' : ''}`;
-    chip.textContent = roleText(flow, id, from, to, edge.hasAttribute('marker-start'));
-    chip.edge = edge;
-    flowRoles.append(chip);
-  }
-  for (const node of svg.querySelectorAll('.flow-node[data-id]')) {
-    if (node.dataset.id === id) node.classList.add('carded');
-    else if (ends.has(node.dataset.id)) node.classList.add('near');
-  }
-}
-
-/**
- * Show node `id`'s card beside its box in the full view (null hides it). A pinned card stays
- * when the pointer leaves. Text goes in with textContent: it comes from files the bots write.
- */
-function showCard(id, pinned = false) {
-  const session = sessions().find((s) => s.id === flowViewId);
-  const link = session?.charts?.[flowViewKind];
-  const box = id && flowViewChart.querySelector(`.flow-node[data-id="${CSS.escape(id)}"]`);
-  const card = box && nodeCard(link, id, session.cwd, { project: flowViewKind === 'project' });
-  cardId = card ? id : null;
-  cardPinned = Boolean(card) && pinned;
-  lightUp(card ? id : null, link?.flow);
-  flowCard.hidden = !card;
-  if (!card) return;
-
-  const head = document.createElement('header');
-  const name = document.createElement('strong');
-  name.textContent = card.label;
-  const state = document.createElement('span');
-  state.className = 'flow-card-state';
-  state.textContent = card.state;
-  head.append(name, state);
-  const parts = [head];
-  if (card.about) {
-    const about = document.createElement('p');
-    about.className = 'flow-card-about';
-    about.textContent = card.about;
-    parts.push(about);
-  }
-  for (const w of card.warnings) parts.push(Object.assign(document.createElement('p'), { className: 'flow-card-warn', textContent: w }));
-  const links = [...card.from.map((l) => ({ ...l, way: 'from' })), ...card.to.map((l) => ({ ...l, way: 'to' }))];
-  if (links.length) {
-    const list = document.createElement('ul');
-    list.className = 'flow-card-links';
-    list.append(...links.map(({ label, role, way }) => {
-      const li = document.createElement('li');
-      const lead = document.createElement('span');
-      lead.textContent = way === 'to' ? 'feeds →' : '← takes from';
-      const other = document.createElement('strong');
-      other.textContent = label;
-      li.append(lead, other);
-      if (role) li.append(Object.assign(document.createElement('em'), { textContent: role }));
-      return li;
-    }));
-    parts.push(list);
-  }
-  const files = document.createElement('div');
-  files.className = 'flow-card-files';
-  for (const g of card.groups) {
-    const dir = document.createElement('div');
-    dir.className = 'flow-card-dir';
-    dir.textContent = g.dir || './';
-    const list = document.createElement('ul');
-    list.append(...g.files.map((f) => Object.assign(document.createElement('li'), { textContent: f })));
-    files.append(dir, list);
-  }
-  if (!card.groups.length) files.append(Object.assign(document.createElement('div'), { className: 'flow-card-dir', textContent: 'no files yet' }));
-  parts.push(files);
-  const foot = document.createElement('footer');
-  foot.textContent = cardPinned ? 'Pinned · click elsewhere or Esc to close' : 'Click to pin';
-  parts.push(foot);
-  flowCard.replaceChildren(...parts);
-  flowCard.className = `flow-card${card.hue === null ? '' : ` hue-${card.hue}`}${cardPinned ? ' pinned' : ''}`;
-  placeOverlay();
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-/** How far from its line a role chip may sit, nearest first (px). */
-const CHIP_DISTANCES = [16, 30, 46, 64, 86, 112, 144];
-
-/** Does rect `a` overlap rect `b` (grown by `pad` on every side)? */
-const hits = (a, b, pad = 0) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
-
-/** Points along every line of the chart, on screen, so chips can keep off them. */
-function linePoints() {
-  const points = [];
-  for (const path of flowViewChart.querySelectorAll('.flow-edge')) {
-    const len = path.getTotalLength();
-    const ctm = path.getScreenCTM();
-    for (let d = 0; d <= len; d += 6) points.push(path.getPointAtLength(d).matrixTransform(ctm));
-  }
-  return points;
-}
-
-/**
- * Where a w×h chip for a line through `mid` goes: the nearest spot above, below or beside the
- * line that covers no box, line, card or other chip; else the one covering the least.
- */
-function chipSpot(mid, w, h, { boxes, points, taken, view }) {
-  let best = null;
-  for (const d of CHIP_DISTANCES) {
-    for (const [x, y] of [[mid.x - w / 2, mid.y - d - h], [mid.x - w / 2, mid.y + d], [mid.x + d, mid.y - h / 2], [mid.x - d - w, mid.y - h / 2]]) {
-      const rect = { left: x, top: y, right: x + w, bottom: y + h };
-      if (rect.left < view.left || rect.right > view.right || rect.top < view.top || rect.bottom > view.bottom) continue;
-      const cost = boxes.filter((b) => hits(rect, b, 6)).length * 100 + taken.filter((b) => hits(rect, b, 4)).length * 100
-        + points.filter((p) => p.x > rect.left - 4 && p.x < rect.right + 4 && p.y > rect.top - 4 && p.y < rect.bottom + 4).length;
-      if (cost === 0) return rect;
-      if (!best || cost < best.cost) best = { ...rect, cost };
-    }
-  }
-  return best;
-}
-
-/**
- * Put the card right under its box, or above it when there is more room there (it scrolls inside
- * if neither has room for all of it). Then each role chip goes just off the graph, near its line,
- * with an arrow from the chip to the line's middle.
- */
-function placeOverlay() {
-  const box = cardId && flowViewChart.querySelector('.flow-node.carded');
-  if (!box) return; // redrawn: showCard places it again
-  const body = flowView.querySelector('.flow-view-body').getBoundingClientRect();
-  const view = flowViewChart.getBoundingClientRect();
-
-  const r = box.getBoundingClientRect();
-  const gap = 10;
-  const below = body.bottom - gap - (r.bottom + gap);
-  const above = r.top - gap - (body.top + gap);
-  flowCard.style.maxHeight = `${Math.max(below, above)}px`;
-  const w = flowCard.offsetWidth;
-  const h = flowCard.offsetHeight;
-  const under = h <= below || below >= above;
-  const left = Math.min(Math.max(body.left + gap, r.left + r.width / 2 - w / 2), body.right - w - gap);
-  const top = under ? r.bottom + gap : r.top - gap - h;
-  flowCard.style.left = `${left - body.left}px`;
-  flowCard.style.top = `${top - body.top}px`;
-
-  const chips = [...flowRoles.querySelectorAll('.flow-role')];
-  const leaders = flowRoles.querySelector('svg g');
-  leaders.replaceChildren();
-  if (!chips.length) return;
-  const card = { left, top, right: left + w, bottom: top + h };
-  const room = {
-    boxes: [...flowViewChart.querySelectorAll('.flow-node')].map((n) => n.getBoundingClientRect()),
-    points: linePoints(),
-    taken: [card],
-    view,
-  };
-  for (const chip of chips) {
-    const path = chip.edge;
-    const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
-    chip.hidden = false;
-    const spot = mid.x >= view.left && mid.x <= view.right && mid.y >= view.top && mid.y <= view.bottom
-      && chipSpot(mid, chip.offsetWidth, chip.offsetHeight, room);
-    chip.hidden = !spot;
-    if (!spot) continue;
-    room.taken.push(spot);
-    chip.style.left = `${spot.left - body.left}px`;
-    chip.style.top = `${spot.top - body.top}px`;
-    // The arrow runs from the chip's nearest edge to the middle of its line.
-    const from = { x: Math.min(Math.max(mid.x, spot.left), spot.right), y: Math.min(Math.max(mid.y, spot.top), spot.bottom) };
-    const line = document.createElementNS(SVG_NS, 'line');
-    line.setAttribute('class', chip.className.replace('flow-role', 'flow-role-leader'));
-    for (const [k, v] of Object.entries({ x1: from.x - body.left, y1: from.y - body.top, x2: mid.x - body.left, y2: mid.y - body.top })) line.setAttribute(k, v);
-    line.setAttribute('marker-end', 'url(#role-arrow)');
-    const dot = document.createElementNS(SVG_NS, 'circle');
-    dot.setAttribute('class', line.getAttribute('class'));
-    for (const [k, v] of Object.entries({ cx: mid.x - body.left, cy: mid.y - body.top, r: 3.5 })) dot.setAttribute(k, v);
-    leaders.append(line, dot);
-  }
-}
-
-const hideCard = () => showCard(null);
-const nodeOf = (target) => target?.closest?.('.flow-node[data-id]') ?? null;
-
-function renderFlowTabs(tabs) {
-  const key = tabs.map((t) => t.kind).join();
-  if (flowViewTabs.dataset.key !== key) { // rebuilt only when the set changes, so focus stays put
-    flowViewTabs.dataset.key = key;
-    flowViewTabs.replaceChildren(...tabs.map(({ kind, label }) => {
-      const tab = document.createElement('button');
-      tab.type = 'button';
-      tab.className = 'flow-tab';
-      tab.textContent = label;
-      tab.dataset.kind = kind;
-      tab.setAttribute('role', 'tab');
-      tab.addEventListener('click', () => {
-        flowViewKind = kind;
-        zoomFlow(() => {
-          hideCard(); // its node belongs to the other chart
-          flowZoom = 1; // another chart starts fitted
-          renderFlowView(sessions());
-        });
-      });
-      return tab;
-    }));
-  }
-  for (const tab of flowViewTabs.children) tab.setAttribute('aria-selected', String(tab.dataset.kind === flowViewKind));
-}
-
-flowView.addEventListener('close', () => {
-  flowViewId = null;
-  hideCard();
-});
-// The card follows the pointer or the keyboard focus, unless a click pinned one.
-flowViewChart.addEventListener('pointerover', (e) => {
-  const box = nodeOf(e.target);
-  if (box && !cardPinned && box.dataset.id !== cardId) showCard(box.dataset.id);
-});
-flowViewChart.addEventListener('pointerout', (e) => {
-  if (!cardPinned && nodeOf(e.target) && nodeOf(e.target) !== nodeOf(e.relatedTarget)) hideCard();
-});
-flowViewChart.addEventListener('focusin', (e) => {
-  const box = nodeOf(e.target);
-  if (box && !cardPinned) showCard(box.dataset.id);
-});
-flowViewChart.addEventListener('focusout', () => { if (!cardPinned) hideCard(); });
-flowViewChart.addEventListener('click', (e) => {
-  const box = nodeOf(e.target);
-  if (!box) return hideCard();
-  const again = cardPinned && box.dataset.id === cardId;
-  if (again) hideCard();
-  else showCard(box.dataset.id, true);
-});
-flowViewChart.addEventListener('keydown', (e) => {
-  const box = nodeOf(e.target);
-  if (!box || (e.key !== 'Enter' && e.key !== ' ')) return;
-  e.preventDefault();
-  showCard(box.dataset.id, !(cardPinned && box.dataset.id === cardId));
-});
-flowViewChart.addEventListener('scroll', placeOverlay);
-// Esc closes a pinned card first, then the view.
-flowView.addEventListener('cancel', (e) => {
-  if (!cardPinned) return;
-  e.preventDefault();
-  hideCard();
-});
-// The dialog box itself has no padding, so a click whose target is the dialog hit the backdrop.
-flowView.addEventListener('click', (e) => { if (e.target === flowView) flowView.close(); });
-flowView.addEventListener('click', (e) => { if (!flowViewChart.contains(e.target) && !flowCard.contains(e.target)) hideCard(); });
-document.getElementById('flow-view-close').addEventListener('click', () => flowView.close());
-for (const b of flowView.querySelectorAll('[data-zoom]')) b.addEventListener('click', () => zoomBy(b.dataset.zoom));
-flowView.addEventListener('keydown', (e) => {
-  const action = !e.metaKey && !e.ctrlKey && !e.altKey && ZOOM_KEYS[e.key];
-  if (!action) return;
-  e.preventDefault();
-  zoomBy(action);
-});
-// ⌘ + scroll, or a trackpad pinch (which arrives as a wheel event with ctrlKey), zooms smoothly
-// around the pointer.
-flowViewChart.addEventListener('wheel', (e) => {
-  if (!e.metaKey && !e.ctrlKey) return;
-  e.preventDefault();
-  zoomFlow(() => { flowZoom = clampChartZoom(flowZoom * Math.exp(-e.deltaY * 0.01)); }, { x: e.clientX, y: e.clientY });
-}, { passive: false });
 
 /** Start (or resume) a session. Returns an error message, or null on success. */
 async function startSession(body) {
@@ -531,6 +315,7 @@ async function startSession(body) {
   if (!res.ok) return json.error ?? `error ${res.status}`;
   try {
     addPane(json); // 'created' may also arrive; addPane ignores duplicates
+    newBotDialog.close();
     openSession(json.id);
   } catch (err) {
     console.error(err);
@@ -542,7 +327,10 @@ async function startSession(body) {
 /** Resume an ended pane or a paused session (anything with id, cwd and state.claudeSessionId). */
 async function resumePane(pane) {
   const error = await startSession({ cwd: pane.cwd, resumeId: pane.state.claudeSessionId, replacePaneId: pane.id });
-  if (error) formError.textContent = `Could not resume: ${error}`;
+  if (error) {
+    formError.textContent = `Could not resume: ${error}`;
+    openNewBot(); // the error shows in the new-bot form
+  }
 }
 
 /** "today 14:05", "yesterday 09:12", or "Nov 20 16:40". */
@@ -610,7 +398,7 @@ function addPane(session) {
 function removePane(id) {
   panes.get(id)?.destroy();
   panes.delete(id);
-  if (openId === id) showOverview();
+  if (openId === id) showDashboard();
   render();
 }
 
@@ -698,6 +486,8 @@ form.addEventListener('submit', async (e) => {
 // Recent projects for the folder field's dropdown (refreshed when the field gets focus).
 async function loadRecentProjects() {
   const list = await fetch('/api/projects').then((r) => (r.ok ? r.json() : []), () => []);
+  recentFolders = list;
+  render();
   recentList.replaceChildren(...list.map((p) => {
     const option = document.createElement('option');
     option.value = p.cwd;
@@ -735,7 +525,117 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') setHistoryOpen(false);
 });
 
-backBtn.addEventListener('click', showOverview);
+backBtn.addEventListener('click', showDashboard);
+
+// A bot's card in the sidebar and its tile on the dashboard light up together under the pointer.
+function linkBot(e, on) {
+  const id = e.target.closest?.('.card[data-id], .tile[data-id]')?.dataset.id;
+  if (!id) return;
+  for (const node of document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"], .tile[data-id="${CSS.escape(id)}"]`)) node.classList.toggle('linked', on);
+}
+document.addEventListener('pointerover', (e) => linkBot(e, true));
+document.addEventListener('pointerout', (e) => linkBot(e, false));
+
+function openNewBot() {
+  if (!newBotDialog.open) newBotDialog.showModal();
+  cwdInput.focus();
+  cwdInput.select();
+}
+document.getElementById('new-bot-btn').addEventListener('click', openNewBot);
+document.getElementById('new-cancel').addEventListener('click', () => newBotDialog.close());
+newBotDialog.addEventListener('close', () => setHistoryOpen(false));
+// A click on the backdrop (the dialog itself has no padding) closes it.
+newBotDialog.addEventListener('click', (e) => { if (e.target === newBotDialog) newBotDialog.close(); });
+
+/** "Start another bot": one click on a recent folder. */
+async function startFolder(cwd) {
+  const error = await startSession({ cwd });
+  if (error) {
+    formError.textContent = error;
+    openNewBot();
+  } else {
+    localStorage.setItem('claude-team:last-cwd', cwd);
+  }
+}
+
+sideToggle.addEventListener('click', () => setView({ sidebar: !view.sidebar }));
+chartSwitch.addEventListener('click', (e) => {
+  const pick = e.target.closest('[data-pick]')?.dataset.pick;
+  if (pick) setView({ chart: pick });
+});
+// Esc lets go of a pinned card in the chart pane.
+chartPane.holder.addEventListener('keydown', (e) => { if (e.key === 'Escape' && paneInspector.pinned()) paneInspector.hide(); });
+
+// Dragging the divider only moves a guide line; the chart and terminal resize once, on release, so
+// the terminal refits once instead of on every pixel.
+dividerEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  dividerEl.setPointerCapture(e.pointerId);
+  dividerEl.classList.add('dragging');
+  const rect = splitEl.getBoundingClientRect();
+  const axis = isSideways(view.pos) ? 'X' : 'Y';
+  let fraction = view.split;
+  const move = (ev) => {
+    fraction = chartFraction(view.pos, { x: ev.clientX, y: ev.clientY }, rect);
+    dividerEl.style.transform = `translate${axis}(${dividerShift(view.pos, view.split, fraction, rect)}px)`;
+  };
+  const done = (ev) => {
+    dividerEl.releasePointerCapture(ev.pointerId);
+    dividerEl.removeEventListener('pointermove', move);
+    dividerEl.removeEventListener('pointerup', done);
+    dividerEl.classList.remove('dragging');
+    dividerEl.style.transform = '';
+    setView({ split: fraction });
+  };
+  dividerEl.addEventListener('pointermove', move);
+  dividerEl.addEventListener('pointerup', done);
+});
+dividerEl.addEventListener('keydown', (e) => {
+  const dir = SPLIT_KEYS[view.pos][e.key];
+  if (dir) {
+    e.preventDefault();
+    setView({ split: view.split + dir * 0.03 });
+  }
+});
+chartFitBtn.addEventListener('click', () => {
+  chartFit = !chartFit;
+  chartFitBtn.setAttribute('aria-pressed', String(chartFit));
+  render();
+});
+chartFullBtn.addEventListener('click', () => {
+  chartFull = !chartFull;
+  chartZoom = 1; // every full view starts fitted
+  render();
+});
+// Horizontal or Vertical forces the direction; the pressed one again goes back to the better fit.
+for (const b of chartDirEl.querySelectorAll('[data-dir]')) {
+  b.addEventListener('click', () => {
+    chartDir = chartDir === b.dataset.dir ? 'auto' : b.dataset.dir;
+    chartZoom = 1;
+    render();
+  });
+}
+const zoomChart = (action) => {
+  chartZoom = action === 'fit' ? 1 : stepChartZoom(chartZoom, action === 'in' ? 1 : -1);
+  render();
+};
+for (const b of chartZoomEl.querySelectorAll('[data-zoom]')) b.addEventListener('click', () => zoomChart(b.dataset.zoom));
+const ZOOM_KEYS = { '+': 'in', '=': 'in', '-': 'out', '0': 'fit' };
+document.addEventListener('keydown', (e) => {
+  if (!chartFull) return;
+  // Esc closes a pinned card first, then the full view.
+  if (e.key === 'Escape' && !paneInspector.pinned()) {
+    chartFull = false;
+    render();
+  } else if (ZOOM_KEYS[e.key] && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(input|textarea|select)$/i.test(e.target.tagName) && !e.target.closest?.('.xterm')) {
+    e.preventDefault();
+    zoomChart(ZOOM_KEYS[e.key]);
+  }
+});
+chartPos.addEventListener('click', (e) => {
+  const pos = e.target.closest('[data-pos]')?.dataset.pos;
+  if (pos) setView({ pos });
+});
 setupZoom({
   out: document.getElementById('zoom-out'),
   reset: document.getElementById('zoom-reset'),
@@ -750,6 +650,7 @@ setInterval(() => tickDurations(document.body), 1000);
 
 document.getElementById('empty-bot').innerHTML = botMarkup('stopped', 250); // a napping bot
 cwdInput.value = localStorage.getItem('claude-team:last-cwd') ?? '';
+applyView();
 render();
 connect();
 loadRecentProjects();
