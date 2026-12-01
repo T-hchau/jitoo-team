@@ -174,6 +174,11 @@ function chip({ id, label, n, on, pose, title, onClick }) {
  */
 export function renderFilters(container, sessions, filter = null, onFilter = () => {}) {
   const counts = new Map(groupByLane(sessions).map((g) => [g.lane.id, g.items.length]));
+  const tokens = sessions.reduce((sum, s) => sum + tokensOf(s.state), 0);
+  // Same filter, counts and tokens as last time: keep the chips (rebuilding restarts their bot art).
+  const signature = [filter, sessions.length, tokens, ...LANES.map((l) => counts.get(l.id))].join('|');
+  if (container.dataset.signature === signature) return;
+  container.dataset.signature = signature;
   const { id: focusedLane } = focusOf(container, 'lane');
   const chips = [chip({ id: 'all', label: 'All bots', n: sessions.length, on: filter === null, pose: 'done', title: 'Show all bots', onClick: () => onFilter(null) })];
   for (const lane of LANES) {
@@ -183,7 +188,6 @@ export function renderFilters(container, sessions, filter = null, onFilter = () 
       title: on ? 'Show all bots' : `Show only ${lane.label}`, onClick: () => onFilter(on ? null : lane.id),
     }));
   }
-  const tokens = sessions.reduce((sum, s) => sum + tokensOf(s.state), 0);
   const total = el('span', 'chip-tokens', `${compact(tokens)} tokens`);
   total.title = 'Tokens used by the whole crew';
   container.replaceChildren(...chips, total);

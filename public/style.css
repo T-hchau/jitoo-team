@@ -149,6 +149,8 @@ button, input { font: inherit; color: inherit; }
 }
 .chip-bot { width: 54px; height: 44px; flex: none; border-radius: 16px; background: color-mix(in srgb, var(--lane) 18%, var(--term)); display: grid; place-items: center; }
 .chip-bot .bot { width: 52px; }
+/* The filter row is always on screen: its six bots stand still (animated art there repaints constantly). */
+.chip-bot .bot *, .card.lane-stopped .bot * { animation: none !important; }
 .chip-text { display: flex; flex-direction: column; }
 .chip-text strong { font-size: 1.7em; font-weight: 800; line-height: 1.05; color: var(--lane, var(--text)); }
 .chip-text span { color: var(--muted); font-size: 0.9em; font-weight: 600; white-space: nowrap; }
@@ -208,7 +210,7 @@ button, input { font: inherit; color: inherit; }
 
 .lane-working .progress-bar i {
   background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(0 0 0 / 0.14) 6px 12px);
-  background-size: 17px 17px; animation: stripes 0.8s linear infinite;
+  background-size: 17px 17px; animation: stripes 0.8s steps(8) infinite;
 }
 
 .ring, .spark { white-space: nowrap; }
@@ -339,8 +341,8 @@ button, input { font: inherit; color: inherit; }
 /* Poses come alive. transform-box makes each part rotate around its own shoulder/centre. */
 .bot .arm, .bot .bot-rig, .bot .bubble, .bot .eyes, .bot .sparkle { transform-box: fill-box; }
 .bot .eyes { transform-origin: center; animation: blink 4.5s infinite; }
-.bot-working .arm-l { transform-origin: top; animation: type 0.32s ease-in-out infinite alternate; }
-.bot-working .arm-r { transform-origin: top; animation: type 0.32s ease-in-out 0.16s infinite alternate; }
+.bot-working .arm-l { transform-origin: top; animation: type 0.32s steps(6) infinite alternate; }
+.bot-working .arm-r { transform-origin: top; animation: type 0.32s steps(6) 0.16s infinite alternate; }
 .bot-working .laptop-glow { animation: glow 1.4s ease-in-out infinite; }
 .bot-working .antenna-tip { animation: glow 0.9s steps(2) infinite; }
 .bot-done .arm-wave { transform-origin: 0% 100%; animation: wave 1.1s ease-in-out infinite; }
@@ -405,11 +407,11 @@ circle.flow-node.active { fill: var(--working); stroke: var(--working); }
 .flow-svg.full .flow-node text .about { fill: var(--muted); font-size: calc(10.5px * var(--zoom, 1)); font-weight: 500; }
 .flow-hub circle { fill: var(--danger); stroke: var(--term); stroke-width: 2.5; }
 .flow-svg.full .flow-hub text { fill: var(--ink); font-size: 12px; font-weight: 900; }
-@keyframes flow-glow { 50% { filter: drop-shadow(0 0 5px var(--working)); opacity: 0.85; } }
+@keyframes flow-glow { 50% { opacity: 0.6; } } /* opacity only: an animated filter repaints every frame */
 /* Dots flowing along the edges into a working bot's step: zero-length dashes with round caps,
    shifted one gap per trip (the trip time and phase come from flowSvg's inline style). */
-.flowing { fill: none; stroke: var(--working); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 16; animation: flow-dots linear infinite; pointer-events: none; }
-.flow-svg.mini .flowing { stroke-width: 2.5; stroke-dasharray: 0 8; animation-name: flow-dots-mini; }
+.flowing { fill: none; stroke: var(--working); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 16; animation: flow-dots steps(16) infinite; /* ~18 fps: smooth enough, a third of the repaints */ pointer-events: none; }
+.flow-svg.mini .flowing { stroke-width: 2.5; stroke-dasharray: 0 8; animation-name: flow-dots-mini; animation-timing-function: steps(8); }
 @keyframes flow-dots { to { stroke-dashoffset: -16; } }
 @keyframes flow-dots-mini { to { stroke-dashoffset: -8; } }
 
