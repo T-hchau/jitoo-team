@@ -187,7 +187,7 @@ test('layoutFlow: a cycle does not loop forever or push nodes away', () => {
 });
 
 test('layoutFlow: single node, unconnected nodes, unknown edge ends', () => {
-  assert.deepEqual(layoutFlow(ids('a'), []), { columns: 1, rows: 1, place: { a: { col: 0, row: 0 } }, links: [], twoWay: new Set(), via: {}, loops: [], crossed: [], crossings: 0 });
+  assert.deepEqual(layoutFlow(ids('a'), []), { columns: 1, rows: 1, place: { a: { col: 0, row: 0 } }, links: [], twoWay: new Set(), via: {}, loops: [], crossed: [], crossings: 0, around: {}, lanes: { top: 0, bottom: 0 } });
   const loose = layoutFlow(ids('a', 'b'), [['a', 'zzz']]);
   assert.deepEqual(cols(loose), { a: 0, b: 0 });
   assert.equal(loose.rows, 2);
@@ -315,6 +315,66 @@ test('layoutFlow: an edge that skips columns gets a waypoint of its own, not a b
 test('layoutFlow: returns the edges that close a cycle as loops', () => {
   assert.deepEqual(layoutFlow(ids('a', 'b', 'c'), [['a', 'b'], ['b', 'c'], ['c', 'a']]).loops, [['c', 'a']]);
   assert.deepEqual(layoutFlow(ids('a', 'b'), [['a', 'b']]).loops, []);
+});
+
+test('layoutFlow: a loop edge runs around the outside, in a lane of its own, and never counts as a crossing', () => {
+  // a → b → c → d, with d feeding back to a (the loop) and b → x → d below it.
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd', 'x'), [['a', 'b'], ['b', 'c'], ['c', 'd'], ['b', 'x'], ['x', 'd'], ['d', 'a']]);
+  assert.deepEqual(layout.loops, [['d', 'a']]);
+  assert.equal(Object.keys(layout.around).length, 1);
+  assert.equal(layout.around['d\0a'].lane, 0);
+  assert.equal(layout.lanes.top + layout.lanes.bottom, 1);
+  assert.equal(layout.crossings, 0);
+});
+
+test('layoutFlow: two loops on one side nest, the shorter one inside', () => {
+  const layout = layoutFlow(ids('a', 'b', 'c', 'd', 'e'), [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'e'], ['d', 'b'], ['e', 'a']]);
+  const [short, long] = [layout.around['d\0b'], layout.around['e\0a']];
+  assert.equal(short.side, long.side);
+  assert.ok(short.lane < long.lane);
+});
+
+test('flowSvg: a loop line stays outside the boxes, and the drawing grows to hold its lane', () => {
+  const flow = { feature: 'f', nodes: ids('a', 'b', 'c'), edges: [['a', 'b'], ['b', 'c'], ['c', 'a']] };
+  const svg = flowSvg({ flow, activeId: null, visited: [] }, { project: true });
+  const plain = flowSvg({ flow: { ...flow, edges: [['a', 'b'], ['b', 'c']] }, activeId: null, visited: [] }, { project: true });
+  const height = (s) => +s.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)[1];
+  assert.ok(height(svg) > height(plain));
+  const d = svg.match(/data-from="c" data-to="a"/) && svg.match(/<path class="flow-edge[^"]*loop[^"]*" d="([^"]+)"/)[1];
+  const ys = [...d.matchAll(/[\d.]+,([\d.]+)/g)].map((m) => +m[1]);
+  const boxTop = Math.min(...[...svg.matchAll(/<rect x="[\d.]+" y="([\d.]+)"/g)].map((m) => +m[1]));
+  const boxBottom = Math.max(...[...svg.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"/g)].map((m) => +m[1] + +m[2]));
+  assert.ok(Math.min(...ys) < boxTop || Math.max(...ys) > boxBottom, 'the line leaves the band of boxes');
+});
+
+test('flowSvg: a loop is one arch, from the top of one box to the top of the other, clear of every box between', () => {
+  // a → b → c → d → a, with x under b so the middle columns differ in height.
+  const flow = { feature: 'f', nodes: ids('a', 'b', 'x', 'c', 'd'), edges: [['a', 'b'], ['a', 'x'], ['b', 'c'], ['x', 'c'], ['c', 'd'], ['d', 'a']] };
+  const svg = flowSvg({ flow, activeId: null, visited: [] }, { project: true });
+  const d = svg.match(/<path class="flow-edge[^"]*loop[^"]*" d="([^"]+)"/)[1];
+  const n = d.match(/-?[\d.]+/g).map(Number);
+  assert.equal(n.length, 8, 'one cubic: M plus one C');
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = n;
+  const boxes = [...svg.matchAll(/data-id="(\w+)"[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+    .map(([, id, x, y, w, h]) => ({ id, x: +x, y: +y, w: +w, h: +h }));
+  const box = (id) => boxes.find((b) => b.id === id);
+  assert.equal(y0, box('d').y, 'leaves the top of the box it starts from');
+  assert.equal(y3, box('a').y, 'lands on the top of the box it ends at');
+  for (let t = 0; t <= 1; t += 0.02) {
+    const u = 1 - t;
+    const x = u ** 3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3;
+    const y = u ** 3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3;
+    for (const b of boxes.filter((b) => b.id !== 'a' && b.id !== 'd')) assert.ok(x < b.x || x > b.x + b.w || y < b.y, `clears ${b.id}`);
+  }
+});
+
+test('flowSvg: a loop runs around when the chart runs down too', () => {
+  const flow = { feature: 'f', nodes: ids('a', 'b', 'c'), edges: [['a', 'b'], ['b', 'c'], ['c', 'a']] };
+  const svg = flowSvg({ flow, activeId: null, visited: [] }, { project: true, vertical: true });
+  const d = svg.match(/<path class="flow-edge[^"]*loop[^"]*" d="([^"]+)"/)[1];
+  const xs = [...d.matchAll(/([\d.]+),[\d.]+/g)].map((m) => +m[1]);
+  const lefts = [...svg.matchAll(/<rect x="([\d.]+)"/g)].map((m) => +m[1]);
+  assert.ok(Math.min(...xs) < Math.min(...lefts) || Math.max(...xs) > Math.max(...lefts) + 214, 'the line leaves the band of boxes');
 });
 
 test('layoutFlow: a crossing no order can avoid is kept and named', () => {

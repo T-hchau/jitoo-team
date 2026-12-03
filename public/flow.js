@@ -145,10 +145,13 @@ export function layoutFlow(nodes, edges) {
   for (const id of sources) if (forward.get(id).length) col.set(id, Math.min(...forward.get(id).map((to) => col.get(to))) - 1);
 
   // An edge that skips columns gets a thin waypoint in each column it crosses, so it runs
-  // between the boxes instead of through them.
+  // between the boxes instead of through them. A loop edge runs back around the outside of the
+  // graph (see `around`), so it takes no part in placing the boxes.
+  const loopKeys = new Set(loops.map(edgeKey));
+  const inside = links.filter((edge) => !loopKeys.has(edgeKey(edge)));
   let order = [];
   for (const id of ids) (order[col.get(id)] ??= []).push(id);
-  const chains = links.map(([a, b]) => {
+  const chains = inside.map(([a, b]) => {
     const chain = [a];
     for (let c = col.get(a) + 1; c < col.get(b); c++) {
       const via = `\0${a}\0${b}\0${c}`;
@@ -216,9 +219,30 @@ export function layoutFlow(nodes, edges) {
     const [e, f] = [segments[i][2], segments[j][2]].sort((x, y) => x - y);
     if (e === f || seen.has(`${e},${f}`)) continue;
     seen.add(`${e},${f}`);
-    crossed.push([links[e], links[f]]);
+    crossed.push([inside[e], inside[f]]);
   }
-  return { columns: order.length, rows, place, links, twoWay, via, loops, crossed, crossings: crossed.length };
+  const { around, lanes } = aroundLanes(loops, place, rows);
+  return { columns: order.length, rows, place, links, twoWay, via, loops, crossed, crossings: crossed.length, around, lanes };
+}
+
+/**
+ * Loop edges run around the graph, over the top or under the bottom (whichever their ends are
+ * nearer), each in a lane of its own. Shorter loops take the inner lanes, so loops on one side
+ * nest instead of crossing each other.
+ * @returns {{ around: Record<string, {side: 'top' | 'bottom', lane: number}>, lanes: {top: number, bottom: number} }}
+ */
+function aroundLanes(loops, place, rows) {
+  const span = ([a, b]) => Math.abs(place[a].col - place[b].col);
+  const sides = { top: [], bottom: [] };
+  for (const edge of loops) {
+    const mid = (place[edge[0]].row + place[edge[1]].row) / 2;
+    sides[mid <= (rows - 1) / 2 ? 'top' : 'bottom'].push(edge);
+  }
+  const around = {};
+  for (const [side, edges] of Object.entries(sides)) {
+    edges.sort((x, y) => span(x) - span(y)).forEach((edge, lane) => { around[edgeKey(edge)] = { side, lane }; });
+  }
+  return { around, lanes: { top: sides.top.length, bottom: sides.bottom.length } };
 }
 
 /**
@@ -331,23 +355,26 @@ export const designNotes = (flow) => checkDesign(flow, layoutFlow(flow.nodes, fl
 
 // Sizes in SVG units: mini charts are dots; the full view has labelled boxes, roomier for
 // project parts, which carry an `about` line.
-const MINI = { colGap: 22, rowGap: 14, pad: 6, r: 4 };
-const FULL = { colGap: 200, rowGap: 74, pad: 16, w: 160, h: 54 };
-const PART = { colGap: 270, rowGap: 108, pad: 16, w: 214, h: 88 };
+const MINI = { colGap: 22, rowGap: 14, pad: 6, r: 4, lane: 6 };
+const FULL = { colGap: 200, rowGap: 74, pad: 16, w: 160, h: 54, lane: 18 };
+const PART = { colGap: 270, rowGap: 108, pad: 16, w: 214, h: 88, lane: 22 };
 // The chart beside the terminal: name-only boxes, so the text stays big when the chart is fitted to a small pane.
-const COMPACT = { colGap: 190, rowGap: 64, pad: 12, w: 148, h: 52, vLane: 14, vStep: 34 };
+const COMPACT = { colGap: 190, rowGap: 64, pad: 12, w: 148, h: 52, vLane: 14, vStep: 34, lane: 16 };
 
 /** The size table for a chart; sizes of a laid-out chart in SVG units, running across or down. */
 const sizesFor = ({ mini, project, compact }) => (mini ? MINI : compact ? COMPACT : project ? PART : FULL);
-function dimsOf({ columns, rows }, s, mini, vertical) {
+function dimsOf({ columns, rows, lanes = { top: 0, bottom: 0 } }, s, mini, vertical) {
   const nodeW = mini ? 0 : s.w;
   const nodeH = mini ? 0 : s.h;
   // Running down, a step is a row and the lanes side by side are the old rows.
   const across = vertical ? nodeW + (s.vLane ?? 26) : s.rowGap;
   const down = vertical ? nodeH + (s.vStep ?? 44) : s.colGap;
-  const width = vertical ? s.pad * 2 + (rows - 1) * across + nodeW : s.pad * 2 + (columns - 1) * s.colGap + nodeW;
-  const height = vertical ? s.pad * 2 + (columns - 1) * down + nodeH : s.pad * 2 + (rows - 1) * s.rowGap + nodeH;
-  return { nodeW, nodeH, across, down, width, height };
+  // Room beside the rows for the loop lines that run around the graph (left and right when running down).
+  const before = lanes.top * s.lane;
+  const room = before + lanes.bottom * s.lane;
+  const width = vertical ? s.pad * 2 + (rows - 1) * across + nodeW + room : s.pad * 2 + (columns - 1) * s.colGap + nodeW;
+  const height = vertical ? s.pad * 2 + (columns - 1) * down + nodeH : s.pad * 2 + (rows - 1) * s.rowGap + nodeH + room;
+  return { nodeW, nodeH, across, down, width, height, before };
 }
 
 /** In a pane, boxes are never drawn smaller than this share of their size (the pane scrolls instead), nor bigger than the max. */
@@ -444,15 +471,58 @@ export function flowSvg(link, { mini = false, project = false, live = false, pha
   const { flow } = link;
   const { nodes } = flow;
   const layout = layoutFlow(nodes, flow.edges);
-  const { columns, rows, place, via, links, twoWay } = layout;
+  const { columns, rows, place, via, links, twoWay, around } = layout;
   const design = project ? checkDesign(flow, layout) : { loops: [], hubs: [] };
   const loops = new Set(design.loops.map(edgeKey));
   const flowingKeys = new Set([...flowing].map(edgeKey));
   const hubs = new Set(design.hubs.map((h) => h.id));
   const hue = (id) => (project ? ` hue-${hueOf(flow, id)}` : '');
   const s = sizesFor({ mini, project, compact });
-  const { nodeW, nodeH, across, down, width, height } = dimsOf(layout, s, mini, vertical);
-  const toXY = (pt) => (vertical ? { x: s.pad + pt.row * across, y: s.pad + pt.col * down } : { x: s.pad + pt.col * s.colGap, y: s.pad + pt.row * s.rowGap });
+  const { nodeW, nodeH, across, down, width, height, before } = dimsOf(layout, s, mini, vertical);
+  const toXY = (pt) => (vertical ? { x: s.pad + before + pt.row * across, y: s.pad + pt.col * down } : { x: s.pad + pt.col * s.colGap, y: s.pad + before + pt.row * s.rowGap });
+  // A loop line is one smooth arch: out of the top of one box (the bottom, on the bottom side), just
+  // over everything between, and down onto the other. Worked out in flow terms: `m` along the flow,
+  // `c` across it, so one routine serves both directions.
+  const flowPos = (pt) => { const { x, y } = toXY(pt); return vertical ? [y, x] : [x, y]; };
+  const [mainSize, crossSize] = vertical ? [nodeH, nodeW] : [nodeW, nodeH];
+  const items = [
+    ...Object.entries(place).map(([id, pt]) => ({ id, col: pt.col, lo: flowPos(pt)[1], hi: flowPos(pt)[1] + crossSize })),
+    ...Object.values(via).flat().map((pt) => ({ col: pt.col, lo: flowPos(pt)[1] + crossSize / 2, hi: flowPos(pt)[1] + crossSize / 2 })),
+  ];
+  const colStart = (col) => flowPos({ col, row: 0 })[0];
+  const arch = (a, b, { side, lane }) => {
+    const top = side === 'top';
+    const out = (top ? -1 : 1) * s.lane * (lane + 1);
+    const beyond = (x, y) => (top ? x < y : x > y);
+    const [pm, pc] = flowPos(place[a]);
+    const [qm, qc] = flowPos(place[b]);
+    // Running down, it leaves from the middle of the box's top edge, where its other lines meet it.
+    const [m1, c1] = vertical ? [pm, pc + crossSize / 2] : [pm + mainSize / 2, top ? pc : pc + crossSize];
+    const [m2, c2] = [qm + mainSize / 2, top ? qc : qc + crossSize];
+    // Where the arch must stay outside of: each box or line it passes over, plus the margin.
+    const cols = [...new Set(items.map((i) => i.col))].filter((c) => c >= place[b].col && c <= place[a].col);
+    const limits = cols.map((col) => {
+      const here = items.filter((i) => i.col === col && i.id !== a && i.id !== b).map((i) => (top ? i.lo : i.hi));
+      return here.length ? { from: colStart(col), to: colStart(col) + mainSize, c: (top ? Math.min : Math.max)(...here) + out } : null;
+    }).filter(Boolean);
+    // The arch's four points with its outer handle(s) at `k` across the flow. Leaving a top edge,
+    // the first handle points straight up the flow, so the line rises before it swings out.
+    const controls = (k) => [[m1, c1], vertical ? [(m1 + m2) / 2, c1] : [m1, k], [m2, k], [m2, c2]];
+    const pointOn = (k, t) => {
+      const u = 1 - t;
+      const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+      return [0, 1].map((axis) => controls(k).reduce((sum, pt, i) => sum + w[i] * pt[axis], 0));
+    };
+    // Raise the arch's handles a step at a time until no point of it touches a box.
+    let k = (top ? Math.min : Math.max)(c1, c2) + out;
+    for (let i = 0; i < 40; i++) {
+      const clear = Array.from({ length: 41 }, (_, j) => pointOn(k, j / 40)).every(([m, c]) => limits.every((l) => m < l.from || m > l.to || !beyond(l.c, c)));
+      if (clear) break;
+      k += out / 2;
+    }
+    const pts = controls(k).map(([m, c]) => (vertical ? [c, m] : [m, c]));
+    return `M${pts[0].join(',')} C${pts[1].join(',')} ${pts[2].join(',')} ${pts[3].join(',')}`;
+  };
   const at = (id) => toXY(place[id]);
 
   // A two-way link is one line with an arrow at each end; its dots run whichever way leads to the active step.
@@ -461,7 +531,10 @@ export function flowSvg(link, { mini = false, project = false, live = false, pha
     const both = twoWay.has(edgeKey(edge));
     const lit = link.visited.includes(a) && link.visited.includes(b) ? ' lit' : '';
     const mark = (loops.has(edgeKey(edge)) ? ' loop' : '') + (via[edgeKey(edge)] ? ' long' : '');
-    const d = (vertical ? routeDown : route)(at(a), at(b), (via[edgeKey(edge)] ?? []).map(toXY), nodeW, nodeH);
+    const out = around[edgeKey(edge)];
+    const d = out
+      ? arch(a, b, out)
+      : (vertical ? routeDown : route)(at(a), at(b), (via[edgeKey(edge)] ?? []).map(toXY), nodeW, nodeH);
     const back = both && flowingKeys.has(`${b}\0${a}`);
     const dots = flowingKeys.has(edgeKey(edge)) || back ? `<path class="flowing" d="${d}" style="${delay}${back ? ';animation-direction:reverse' : ''}"/>` : '';
     const arrows = mini ? '' : ` data-from="${escapeXml(a)}" data-to="${escapeXml(b)}" marker-end="url(#flow-arrow)"${both ? ' marker-start="url(#flow-arrow)"' : ''}`;
