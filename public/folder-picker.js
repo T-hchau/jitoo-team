@@ -1,8 +1,8 @@
-// Folder picker. Inside Claude Team.app the native window shows the system panel itself
+// Folder picker. Inside Jitoo Team.app the native window shows the system panel itself
 // (instant: no extra process). In a normal browser, or if the app's panel fails, the server
 // opens one with osascript.
 
-/** The app's native picker bridge, if this page runs inside Claude Team.app and it works. */
+/** The app's native picker bridge, if this page runs inside Jitoo Team.app and it works. */
 const nativeBridge = (win) => (win.claudeTeamNativePickerFailed ? null : win.webkit?.messageHandlers?.pickFolder ?? null);
 
 /**

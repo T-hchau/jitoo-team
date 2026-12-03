@@ -533,3 +533,61 @@ export function chartCaption(kind, link) {
   const step = activeLabel(link);
   return { title: k.title(link), line: step ? k.on(step) : k.none };
 }
+
+/** How many feeders, and next steps, a dashboard tile names before "+N more". */
+export const AROUND_MAX = 3;
+
+/**
+ * The lit step with what feeds it and what comes after it: what a dashboard tile shows, big
+ * enough to read. With no lit step yet it is the chart's first node, and `waiting` is true.
+ * A neighbour linked both ways is only a feeder. `inRole`/`outRole`: what crosses the first edge in/out that names it, else null.
+ * @returns {{ current: { id, label, about }, waiting: boolean, prev: { items: { id, label, visited }[], more: number }, next: same, inRole, outRole }}
+ */
+export function neighborhood(link, max = AROUND_MAX) {
+  const { flow } = link;
+  const current = flow.nodes.find((n) => n.id === link.activeId) ?? flow.nodes[0];
+  const labels = new Map(flow.nodes.map((n) => [n.id, n.label]));
+  const visited = new Set(link.visited);
+  const ins = flow.edges.filter(([a, b]) => b === current.id && a !== current.id);
+  // A two-way neighbour shows once, as a feeder.
+  const feeds = new Set(ins.map(([a]) => a));
+  const outs = flow.edges.filter(([a, b]) => a === current.id && b !== current.id && !feeds.has(b));
+  const side = (edges, end) => {
+    const ids = [...new Set(edges.map((e) => e[end]))].filter((id) => labels.has(id));
+    return { items: ids.slice(0, max).map((id) => ({ id, label: labels.get(id), visited: visited.has(id) })), more: Math.max(0, ids.length - max) };
+  };
+  const roleOf = (edges) => edges.map((e) => edgeRole(flow, e)).find(Boolean) ?? null;
+  return {
+    current: { id: current.id, label: current.label, about: current.about ?? null },
+    waiting: current.id !== link.activeId,
+    prev: side(ins, 0),
+    next: side(outs, 1),
+    inRole: roleOf(ins),
+    outRole: roleOf(outs),
+  };
+}
+
+/**
+ * The whole chart as a tiny map: a dot per node, a line per edge, the lit node bigger. Shows
+ * where a tile's step sits. Numbers and fixed classes only (no chart text), so it is safe as innerHTML.
+ */
+export function miniMap(link, w = 132, h = 60) {
+  const { columns, rows, place, links } = layoutFlow(link.flow.nodes, link.flow.edges);
+  const pad = 8;
+  const sx = columns > 1 ? (w - 2 * pad) / (columns - 1) : 0;
+  const sy = rows > 1 ? (h - 2 * pad) / (rows - 1) : 0;
+  const at = (id) => {
+    const p = place[id];
+    return [columns > 1 ? pad + p.col * sx : w / 2, rows > 1 ? pad + p.row * sy : h / 2].map((v) => +v.toFixed(1));
+  };
+  const visited = new Set(link.visited);
+  const lines = links.map(([a, b]) => `M${at(a).join(' ')}L${at(b).join(' ')}`).join('');
+  const dots = link.flow.nodes.map(({ id }) => {
+    const [x, y] = at(id);
+    const active = id === link.activeId;
+    const r = active ? 5 : 3;
+    const cls = active ? 'mini-dot active' : visited.has(id) ? 'mini-dot visited' : 'mini-dot';
+    return `<rect class="${cls}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="${active ? 2.5 : 1.5}"/>`;
+  }).join('');
+  return `<svg class="mini-map" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="mini-edge" d="${lines}"/>${dots}</svg>`;
+}

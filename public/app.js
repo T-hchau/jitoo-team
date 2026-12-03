@@ -407,7 +407,7 @@ function syncAttention() {
   const waiting = [...panes.values()].filter((p) => p.needsInput).length;
   attentionBtn.hidden = waiting === 0;
   attentionBtn.textContent = waiting === 1 ? '1 needs you' : `${waiting} need you`;
-  document.title = waiting ? `(${waiting}) Claude Team` : 'Claude Team';
+  document.title = waiting ? `(${waiting}) Jitoo Team` : 'Jitoo Team';
 }
 
 // Each click opens the next waiting session 1:1, cycling through them.

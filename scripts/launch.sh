@@ -1,10 +1,14 @@
 #!/bin/zsh
-# Start the Claude Team server in the background (if it isn't running) and open the dashboard.
+# Start the Jitoo Team server in the background (if it isn't running) and open the dashboard.
 # Used by the Desktop app; safe to run by hand too. A server started here stops by itself
 # about 10 seconds after its last tab closes.
 set -u
 ROOT="${0:A:h:h}"
+# Port: $PORT if set, else the number saved in data/port, else 7420.
+[[ -z "${PORT:-}" && -f "$ROOT/data/port" ]] && PORT="$(tr -d '[:space:]' < "$ROOT/data/port")"
 PORT="${PORT:-7420}"
+[[ "$PORT" == <1-65535> ]] || { echo "Port must be a number from 1 to 65535 (got: $PORT). Check $ROOT/data/port" >&2; exit 1; }
+export PORT
 URL="http://127.0.0.1:$PORT"
 
 PID_FILE="$ROOT/data/server.pid"
@@ -33,12 +37,12 @@ if ! is_up; then
   disown
   for _ in {1..50}; do is_up && break; sleep 0.2; done
   if ! is_up; then
-    echo "Claude Team did not start. See $ROOT/data/server.log" >&2
+    echo "Jitoo Team did not start. See $ROOT/data/server.log" >&2
     exit 1
   fi
 fi
 
-[[ "${1:-}" == "--no-open" ]] && { echo "Claude Team is running at $URL"; exit 0; }
+[[ "${1:-}" == "--no-open" ]] && { echo "Jitoo Team is running at $URL"; exit 0; }
 
 # Run by hand (npm run open): open the dashboard in the default browser.
 # The Desktop app passes --no-open and shows it in its own window instead.

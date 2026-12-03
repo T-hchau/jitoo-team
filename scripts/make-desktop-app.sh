@@ -1,16 +1,14 @@
 #!/bin/zsh
-# Build "Claude Team.app" on the Desktop using only built-in macOS tools
-# (osacompile, sips, iconutil) plus headless Chrome to draw the icon.
+# Build "Jitoo Team.app" on the Desktop using only built-in macOS tools
+# (osacompile, sips, iconutil). The icon is scripts/icon.png (1024px, drawn from scripts/icon.html).
 set -euo pipefail
 ROOT="${0:A:h:h}"
-APP="$HOME/Desktop/Claude Team.app"
-CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+APP="$HOME/Desktop/Jitoo Team.app"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# 1. Icon: render scripts/icon.html to a transparent 1024px PNG, then build an .icns.
-"$CHROME" --headless=new --disable-gpu --hide-scrollbars --window-size=1024,1024 \
-  --default-background-color=00000000 --screenshot="$WORK/icon.png" "file://$ROOT/scripts/icon.html" >/dev/null 2>&1
+# 1. Icon: scale the saved 1024px PNG to every size macOS wants, then build an .icns.
+cp "$ROOT/scripts/icon.png" "$WORK/icon.png"
 mkdir "$WORK/icon.iconset"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$WORK/icon.png" --out "$WORK/icon.iconset/icon_${s}x${s}.png" >/dev/null
@@ -18,7 +16,6 @@ for s in 16 32 128 256 512; do
   sips -z $d $d "$WORK/icon.png" --out "$WORK/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$WORK/icon.iconset" -o "$WORK/icon.icns"
-cp "$WORK/icon.png" "$ROOT/scripts/icon.png"
 
 # 2. App: a stay-open JavaScript-for-Automation applet. The compiled part is a small stub
 #    (scripts/app-stub.js) that loads scripts/app-main.js at launch, so app logic changes

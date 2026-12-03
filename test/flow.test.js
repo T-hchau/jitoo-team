@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatusStore } from '../src/status/store.js';
 import { flowSource, TOUCHED_MAX, touchedFile } from '../src/status/sources/flow.js';
-import { HUB_LINKS, PANE_SCALE, paneFit, activeLabel, chartCaption, crossingPairs, designNotes, chartFor, escapeXml, flowingEdges, flowSvg, isWorking, layoutFlow, linkFlow, linkProject, nodeCard, edgeRole, wrapLabel } from '../public/flow.js';
+import { HUB_LINKS, PANE_SCALE, paneFit, activeLabel, chartCaption, crossingPairs, designNotes, chartFor, escapeXml, flowingEdges, flowSvg, isWorking, layoutFlow, linkFlow, linkProject, miniMap, neighborhood, nodeCard, edgeRole, wrapLabel } from '../public/flow.js';
 
 const hook = (hook_event_name, extra = {}) => ({ paneId: 'p', kind: 'hook', payload: { hook_event_name, ...extra } });
 const pre = (tool_name, tool_input, cwd = '/proj') => hook('PreToolUse', { tool_name, tool_input, cwd });
@@ -497,4 +497,48 @@ test('paneFit: vertical is the tall drawing and horizontal the wide one, whichev
   assert.deepEqual([tall.vertical, tall.tall], [false, true], 'steps across, drawing tall');
   const wide = paneFit(fan, 600, 600, { direction: 'across' });
   assert.deepEqual([wide.vertical, wide.tall], [true, false], 'steps down, drawing wide');
+});
+
+test('neighborhood: feeders, the lit step and next steps, with roles and +N more', () => {
+  const flow = {
+    nodes: ['a', 'b', 'c', 'x', 'y', 'z'].map((id) => ({ id, label: id.toUpperCase(), files: [] })),
+    edges: [['a', 'x'], ['b', 'x'], ['c', 'x'], ['x', 'y'], ['x', 'z']],
+    roles: { 'b\0x': 'rows', 'x\0y': 'routes' },
+  };
+  const near = neighborhood({ flow, activeId: 'x', visited: ['a', 'x'] }, 2);
+  assert.equal(near.current.label, 'X');
+  assert.equal(near.waiting, false);
+  assert.deepEqual(near.prev.items.map((i) => [i.id, i.visited]), [['a', true], ['b', false]]);
+  assert.equal(near.prev.more, 1);
+  assert.deepEqual(near.next.items.map((i) => i.id), ['y', 'z']);
+  assert.equal(near.next.more, 0);
+  assert.equal(near.inRole, 'rows');
+  assert.equal(near.outRole, 'routes');
+});
+
+test('neighborhood: no lit step falls back to the first node, waiting; self loops and edge cases ignored', () => {
+  const flow = { nodes: [{ id: 'a', label: 'A', files: [], about: 'first' }, { id: 'b', label: 'B', files: [] }], edges: [['a', 'a'], ['a', 'b'], ['a', 'b']] };
+  const near = neighborhood({ flow, activeId: null, visited: [] });
+  assert.equal(near.current.id, 'a');
+  assert.equal(near.current.about, 'first');
+  assert.equal(near.waiting, true);
+  assert.deepEqual(near.prev, { items: [], more: 0 });
+  assert.deepEqual(near.next.items.map((i) => i.id), ['b']);
+  assert.equal(near.inRole, null);
+  const one = neighborhood({ flow: { nodes: [{ id: 'solo', label: 'Solo', files: [] }], edges: [] }, activeId: 'solo', visited: [] });
+  assert.equal(one.current.about, null);
+  assert.equal(one.next.items.length, 0);
+  const twoWay = neighborhood({ flow: { nodes: flow.nodes, edges: [['a', 'b'], ['b', 'a']] }, activeId: 'a', visited: [] });
+  assert.deepEqual([twoWay.prev.items.map((i) => i.id), twoWay.next.items], [['b'], []]);
+});
+
+test('mini map: a dot per node, the lit one marked, no chart text', () => {
+  const flow = { nodes: [{ id: 'a', label: '<b>A</b>', files: [] }, { id: 'b', label: 'B', files: [] }], edges: [['a', 'b']] };
+  const svg = miniMap({ flow, activeId: 'b', visited: ['a', 'b'] });
+  assert.equal((svg.match(/<rect/g) ?? []).length, 2);
+  assert.equal((svg.match(/mini-dot active/g) ?? []).length, 1);
+  assert.match(svg, /mini-dot visited/);
+  assert.doesNotMatch(svg, /<b>|A</);
+  assert.doesNotMatch(svg, /NaN/);
+  assert.doesNotMatch(miniMap({ flow: { nodes: [{ id: 'x', label: 'X', files: [] }], edges: [] }, activeId: null, visited: [] }), /NaN/);
 });

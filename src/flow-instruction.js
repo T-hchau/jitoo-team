@@ -25,7 +25,7 @@ const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a mai
  * whole format, so a bot started before the instruction existed can follow it too.
  */
 export function graphRequest(cwd) {
-  return `Please draw the project graph for the Claude Team dashboard: look around the project, then write ${projectFile(cwd)} (JSON only) with the project's main parts and how they feed each other.
+  return `Please draw the project graph for the Jitoo Team dashboard: look around the project, then write ${projectFile(cwd)} (JSON only) with the project's main parts and how they feed each other.
 - Nodes are main parts in plain words (under 80 chars), "files" are paths relative to ${cwd}, edges are [from, to, role] (node ids, then what goes across), at most 40 nodes.
 ${PROJECT_FORMAT}
 Don't change any other file.`;
@@ -35,7 +35,7 @@ Don't change any other file.`;
 export function flowInstruction(cwd) {
   const dir = flowsDir(cwd);
   const project = projectFile(cwd);
-  return `# Feature flowchart (Claude Team dashboard)
+  return `# Feature flowchart (Jitoo Team dashboard)
 When you design or build a feature, keep a flowchart of how that feature's logic flows. The dashboard draws it on your card and lights up the step you are working on.
 - Keep one file per feature: ${dir}/<feature-slug>.json
 - Before creating one, list ${dir}. If a chart for the same feature already exists (maybe from an earlier session), update that file instead of creating another.

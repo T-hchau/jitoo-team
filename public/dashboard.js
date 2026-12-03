@@ -2,10 +2,10 @@
 // graph side by side with its recent actions and files touched. Also the bot view's chart pane.
 // Browser only. A chart is redrawn only when its key (layout.js chartKey) changes, so a busy
 // terminal never makes the charts work.
-import { chartCaption, flowSvg, isWorking, paneFit } from './flow.js';
+import { chartCaption, flowSvg, isWorking, miniMap, neighborhood, paneFit } from './flow.js';
 import { laneOf, summaryOf } from './overview.js';
 import { chartKey, countsText, filesList, gridShape, kindsOf, lastActions, stepOf } from './layout.js';
-import { el, since, tickDurations, innerButton, opensOnClick, focusOf, restoreFocus, shortPath } from './dom.js';
+import { el, svg, since, tickDurations, innerButton, opensOnClick, focusOf, restoreFocus, shortPath } from './dom.js';
 import { actionRow } from './sidebar.js';
 
 const KIND_NAME = { feature: 'Feature', project: 'Project' };
@@ -82,21 +82,72 @@ function noChart(session, actions) {
   return box;
 }
 
-/** One bot's tile: its name, caption and chart. The chart keeps its drawing until its key changes. */
+/** One bot's tile: its name, caption, the lit step zoomed in, then a map of the whole chart and its last actions. */
 function makeTile(session, actions) {
   const node = el('article', 'tile');
   node.dataset.id = session.id;
-  const head = el('header', 'tile-head');
-  const title = head;
+  const title = el('header', 'tile-head');
   const caption = el('p', 'tile-caption');
   const holder = el('div', 'tile-body');
-  node.append(head, caption, holder);
-  node.parts = { title, caption, holder };
+  const map = el('div', 'tile-map');
+  const log = el('ol', 'tile-log');
+  const foot = el('div', 'tile-foot');
+  foot.append(map, log);
+  node.append(title, caption, holder, foot);
+  node.parts = { title, caption, holder, map, log };
   return node;
 }
 
+/** A down arrow with what crosses it, between the rows of a zoomed tile. */
+function arrowRow(role) {
+  const row = el('div', 'focus-arrow');
+  const icon = svg('svg', { width: 10, height: 16, viewBox: '0 0 10 16', 'aria-hidden': 'true' });
+  icon.append(svg('path', { d: 'M5 0V12M1 9L5 15L9 9' }));
+  row.append(icon);
+  if (role) row.append(el('span', '', role));
+  return row;
+}
+
+/** A row of neighbour steps (feeders or next steps), with "+N more"; null when there are none. */
+function neighbourRow(side) {
+  if (!side.items.length) return null;
+  const row = el('div', 'focus-row');
+  for (const item of side.items) row.append(el('span', `focus-near${item.visited ? ' visited' : ''}`, item.label));
+  if (side.more) row.append(el('span', 'focus-more', `+${side.more} more`));
+  return row;
+}
+
+/**
+ * Draw the tile's zoomed view into `button`: what feeds the lit step, the step itself big, what
+ * comes next. And the whole chart as a tiny map into `map`. Text goes in as text. Redraws only
+ * when the chart's key changes; returns whether it did.
+ */
+export function drawFocus(button, map, kind, link, live) {
+  const key = `focus|${chartKey(kind, link, live)}`;
+  if (button.dataset.key === key) return false;
+  button.dataset.key = key;
+  const near = neighborhood(link);
+  const step = el('div', `focus-step${near.waiting ? ' waiting' : ''}${live ? ' live' : ''}`);
+  const sub = kind === 'feature' ? (near.waiting ? 'Not started yet' : stepText(link)) : near.current.about;
+  step.append(el('strong', '', near.current.label));
+  if (sub) step.append(el('span', '', sub));
+  const prev = neighbourRow(near.prev);
+  const next = neighbourRow(near.next);
+  const parts = [prev, prev && arrowRow(near.inRole), step, next && arrowRow(near.outRole), next].filter(Boolean);
+  const box = el('div', 'tile-focus');
+  box.append(...parts);
+  button.replaceChildren(box);
+  map.innerHTML = miniMap(link); // numbers and fixed classes only
+  return true;
+}
+
+const stepText = (link) => {
+  const step = stepOf(link);
+  return step ? `Step ${step.n} of ${step.total}` : '';
+};
+
 function fillTile(node, session, actions) {
-  const { title, caption, holder } = node.parts;
+  const { title, caption, holder, map, log } = node.parts;
   const { state } = session;
   const lane = laneOf(state, session.exited);
   node.className = `tile lane-${lane.id}${session.paused ? ' paused' : ''}`;
@@ -115,16 +166,15 @@ function fillTile(node, session, actions) {
 
   if (link) {
     let button = holder.querySelector('.tile-chart');
-    if (!button) {
-      holder.replaceChildren((button = chartButton(actions.flow)));
-    }
+    if (!button) holder.replaceChildren((button = chartButton(actions.flow)));
     button.dataset.target = session.id;
     button.dataset.kind = kind;
-    drawChart(button, kind, link, liveOf(session));
+    drawFocus(button, map, kind, link, liveOf(session));
   } else {
-    holder.dataset.key = '';
     holder.replaceChildren(noChart(session, actions));
+    map.replaceChildren();
   }
+  renderLog(log, state.recent, 2);
 }
 
 /**

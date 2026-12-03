@@ -1,5 +1,5 @@
 /*
- * Claude Team: "bot crew on the night shift".
+ * Jitoo Team: "bot crew on the night shift".
  * Deep indigo floor, rounded friendly type, and a robot per session whose pose says what it
  * is doing. Colour carries meaning:
  *   pink = needs you (the loud one), mint = done / your turn, yellow = working, lavender = off duty.
@@ -148,9 +148,10 @@ button, input { font: inherit; color: inherit; }
   transition: border-color 0.15s, transform 0.15s, background 0.15s;
 }
 .chip-bot { width: 54px; height: 44px; flex: none; border-radius: 16px; background: color-mix(in srgb, var(--lane) 18%, var(--term)); display: grid; place-items: center; }
-.chip-bot .bot { width: 52px; }
+.chip-bot .bot { width: 44px; }
 /* The filter row is always on screen: its six bots stand still (animated art there repaints constantly). */
-.chip-bot .bot *, .card.lane-stopped .bot * { animation: none !important; }
+/* Only bots that are working or want you keep moving; finished (done) bots stand still too. */
+.chip-bot .bot *, .card.lane-stopped .bot *, .bot-done * { animation: none !important; }
 .chip-text { display: flex; flex-direction: column; }
 .chip-text strong { font-size: 1.7em; font-weight: 800; line-height: 1.05; color: var(--lane, var(--text)); }
 .chip-text span { color: var(--muted); font-size: 0.9em; font-weight: 600; white-space: nowrap; }
@@ -182,8 +183,8 @@ button, input { font: inherit; color: inherit; }
 .card.selected, .card.linked { border-color: var(--lane); box-shadow: 0 0 0 1px var(--lane), 0 0 20px -6px var(--lane); }
 .card.selected { background: color-mix(in srgb, var(--lane) 12%, var(--panel)); }
 .card.lane-needs { border-color: var(--attn); }
-.card-bot { width: 62px; flex: none; align-self: flex-start; padding-top: 4px; }
-.card-bot .bot { width: 62px; }
+.card-bot { width: 88px; flex: none; align-self: flex-start; padding-top: 4px; }
+.card-bot .bot { width: 88px; }
 .card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .card-top h3 { margin: 0; min-width: 0; font-size: 1.08em; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -194,6 +195,7 @@ button, input { font: inherit; color: inherit; }
 .card-summary { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-verb { color: var(--lane); font-weight: 800; }
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: 0.85em; }
+.wrap-up { padding: 1px 9px; border-radius: 999px; background: color-mix(in srgb, #6fd08c 22%, var(--term)); color: #8fe0a6; font-weight: 800; white-space: nowrap; }
 .ring, .spark, .progress { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .ring svg { width: 14px; height: 14px; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 6; }
@@ -201,8 +203,8 @@ button, input { font: inherit; color: inherit; }
 .spark polyline { fill: none; stroke: #c9b8ff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .progress-bar { width: 34px; height: 5px; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
 .progress-bar i { display: block; height: 100%; border-radius: 99px; background: var(--idle); transition: width 0.4s ease; }
-.off-duty .card-bot { width: 46px; }
-.off-duty .card-bot .bot { width: 46px; }
+.off-duty .card-bot { width: 64px; }
+.off-duty .card-bot .bot { width: 64px; }
 .card.lane-stopped { opacity: 0.78; }
 .card.lane-stopped:hover, .card.lane-stopped:focus-within, .card.selected.lane-stopped { opacity: 1; }
 .card.paused { cursor: default; border-style: dashed; border-left-style: solid; }
@@ -243,7 +245,7 @@ button, input { font: inherit; color: inherit; }
 .dashboard { padding: 16px; font-size: calc(13px * var(--zoom, 1)); display: flex; flex-direction: column; min-width: 0; }
 .dashboard > [hidden] { display: none; }
 .tiles { flex: 1; min-height: 0; display: grid; gap: 14px; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); }
-.tiles.scrolls { grid-template-rows: none; grid-auto-rows: 300px; overflow-y: auto; align-content: start; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.tiles.scrolls { grid-template-rows: none; grid-auto-rows: 360px; overflow-y: auto; align-content: start; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 /* A dashboard tile, as in the design: the bot's name and colour, the chart in the middle, the log under it. */
 .tile {
   position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 12px 14px 10px;
@@ -257,7 +259,7 @@ button, input { font: inherit; color: inherit; }
 .tile.paused { cursor: default; opacity: 0.6; border-style: dashed; }
 .tile.paused:hover { transform: none; }
 .tile.lane-stopped:not(.paused) { opacity: 0.8; }
-.tiles.scrolls .tile { min-height: 340px; }
+.tiles.scrolls .tile { min-height: 360px; }
 .tile-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tile-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--lane); box-shadow: 0 0 8px var(--lane); }
 .tile-head h3 { margin: 0; font-size: 1.1em; font-weight: 800; white-space: nowrap; }
@@ -269,7 +271,7 @@ button, input { font: inherit; color: inherit; }
 .tile-body { flex: 1; min-height: 0; display: flex; }
 .tile-log { flex: none; display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid var(--line-soft); list-style: none; font-size: 0.88em; }
 .tile-log li { display: flex; gap: 8px; }
-.tile-log .ago { flex: none; width: 3em; color: var(--faint); }
+.tile-log .ago { flex: none; min-width: 3em; white-space: nowrap; color: var(--faint); }
 .tile-log li:first-child .log-text { color: var(--lane, var(--text)); }
 .log-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-empty { color: var(--faint); }
@@ -279,6 +281,27 @@ button, input { font: inherit; color: inherit; }
 }
 .tile-chart:hover, .tile-chart:focus-visible { border-color: var(--working); outline: none; }
 .tile-chart .flow-svg { flex: none; margin: auto; width: 100%; height: 100%; pointer-events: none; }
+/* A tile zoomed to the lit step: feeders above, the step big, next steps below. */
+.tile-focus { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px; }
+.focus-row { display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; }
+.focus-near { flex: 0 1 27%; min-width: 0; padding: 3px 6px; border: 2px dashed var(--line); border-radius: var(--radius-sm); background: var(--floor); color: var(--muted); font-size: 0.78em; line-height: 1.2; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.focus-near.visited { border-style: solid; border-color: color-mix(in srgb, var(--idle) 70%, var(--line)); color: var(--text); }
+.focus-more { flex: none; color: var(--faint); font-size: 0.9em; }
+.focus-arrow { display: flex; align-items: center; gap: 6px; max-width: 100%; color: var(--faint); font-size: 0.72em; }
+.focus-arrow svg { flex: none; fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.focus-arrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-step { width: 52%; max-width: 240px; box-sizing: border-box; padding: 5px 9px; text-align: center; border: 3px solid var(--lane, var(--idle)); border-radius: 12px; background: color-mix(in srgb, var(--lane, var(--idle)) 14%, var(--term)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--lane, var(--idle)) 15%, transparent); }
+.focus-step.waiting { border-style: dashed; box-shadow: none; }
+.focus-step strong { display: block; font-size: 0.92em; line-height: 1.25; }
+.focus-step span { display: block; margin-top: 2px; color: var(--muted); font-size: 0.76em; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tile-foot { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tile-foot .tile-log { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tile-map:empty { display: none; }
+.tile-map { flex: none; display: flex; padding: 2px; background: var(--term); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+.mini-edge { fill: none; stroke: var(--line); stroke-width: 1; }
+.mini-dot { fill: var(--line); }
+.mini-dot.visited { fill: var(--idle); }
+.mini-dot.active { fill: var(--lane, var(--working)); }
 .tile-nochart { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--muted); background: var(--term); border: 2px dashed var(--line-soft); border-radius: var(--radius-lg); }
 .tile-nochart p { margin: 0; }
 
@@ -299,7 +322,7 @@ button, input { font: inherit; color: inherit; }
 
 .empty-state { display: none; max-width: 380px; margin: auto; text-align: center; color: var(--muted); }
 .dashboard.empty .empty-state { display: block; }
-.empty-state .bot { width: 150px; margin: 0 auto; }
+.empty-state .bot { width: 180px; margin: 0 auto; }
 .empty-state h2 { margin: 10px 0 6px; font-size: 1.4em; font-weight: 800; color: var(--text); }
 .empty-state p { margin: 0; line-height: 1.6; }
 .empty-state kbd { padding: 2px 8px; border-radius: 999px; background: var(--working); color: var(--ink); font: 700 0.9em var(--round); }
@@ -315,51 +338,69 @@ button, input { font: inherit; color: inherit; }
 .new-row { display: flex; align-items: center; gap: 8px; }
 .new-row .resume-id { flex: 1; }
 .new-row .btn.primary { margin-left: auto; }
-/* ── The bot ───────────────────────────────────────────── */
-.bot { display: block; overflow: visible; --body: hsl(var(--hue) 75% 72%); --body-dark: hsl(var(--hue) 45% 48%); }
-.bot .bot-shadow { fill: rgb(0 0 0 / 0.35); }
-.bot .head, .bot .torso { fill: var(--body); stroke: var(--body-dark); stroke-width: 2.5; }
-.bot .ear { fill: var(--body-dark); }
+/* ── The bot: Jitoo, a deadpan head with mitten hands and a plant on top ── */
+.bot { display: block; overflow: visible; --body: hsl(var(--hue) 75% 78%); --body-dark: hsl(var(--hue) 42% 52%);
+  --leaf: #6fd08c; --leaf-dark: #3d9b5c; --wood: #9a6b4a; }
+.bot .glow { --glow: var(--lane, var(--working)); }
+.bot .glow-beam { fill: var(--glow); opacity: 0.12; }
+.bot .glow-halo { fill: var(--glow); opacity: 0.16; }
+.bot .glow-ring { fill: none; stroke: var(--glow); stroke-width: 2.5; }
+.bot .glow-core { fill: #fff; opacity: 0.85; }
+.bot-stopped .glow { opacity: 0.35; }
+.bot-stopped .glow-beam { display: none; }
+.bot-working .glow, .bot-questions .glow { animation: glow-pulse 2.4s steps(1) infinite; }
+.bot-needs .glow { animation: glow-pulse 0.9s steps(1) infinite; }
+.bot .head, .bot .hand { fill: var(--body); stroke: var(--body-dark); stroke-width: 2.5; }
 .bot .face { fill: var(--ink); }
-.bot .antenna { stroke: var(--body-dark); stroke-width: 3; stroke-linecap: round; }
-.bot .antenna-tip { fill: var(--lane, var(--working)); }
-.bot .eyes circle { fill: var(--lane, var(--working)); }
-.bot .eyes-line path, .bot .mouth { fill: none; stroke: var(--lane, var(--working)); stroke-width: 2.5; stroke-linecap: round; }
-.bot .mouth-o { fill: var(--lane); stroke: none; }
-.bot .chest { fill: var(--lane, var(--working)); }
-.bot .arm { fill: none; stroke: var(--body-dark); stroke-width: 5; stroke-linecap: round; }
-.bot .laptop-lid { fill: #3b3470; }
-.bot .laptop-base { fill: #574e99; }
-.bot .laptop-glow { fill: var(--working); opacity: 0.35; }
+.bot .feat { fill: none; stroke: var(--lane, var(--working)); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.bot .feat.mouth { stroke-width: 2.6; }
+.bot .feat.thin { stroke-width: 1.8; }
+.bot .feat-dot { fill: var(--lane, var(--working)); }
+.bot .shades { fill: #0b0a1a; stroke: var(--lane, var(--idle)); stroke-width: 1.5; }
+.bot .shades-bridge { fill: none; stroke: #0b0a1a; stroke-width: 2.5; }
+.bot .keys { fill: #4a4290; stroke: #2a2458; stroke-width: 2; }
+.bot .keys-row { fill: none; stroke: #c9c1ff; stroke-width: 2.4; stroke-dasharray: 4 2.5; stroke-linecap: round; opacity: 0.85; }
+.bot .drop { fill: var(--ask); }
 .bot .bubble rect, .bot .bubble path { fill: var(--attn); }
 .bot .bubble-ask rect, .bot .bubble-ask path { fill: var(--ask); }
-.bot .bubble text { fill: var(--ink); font: 900 18px var(--round); text-anchor: middle; }
-.bot .zzz text { fill: var(--off); font: 800 12px var(--round); }
-.bot .sparkle path { fill: var(--idle); }
-.bot-stopped { --body: hsl(var(--hue) 15% 62%); --body-dark: hsl(var(--hue) 12% 42%); }
+.bot .bubble text { fill: var(--ink); font: 900 15px var(--round); text-anchor: middle; }
+.bot .zzz text { fill: var(--off); font: 800 11px var(--round); }
+.bot .zzz .z2 { font-size: 13px; }
+.bot .zzz .z3 { font-size: 15px; }
+.bot .sparkle { fill: var(--idle); }
+/* The plant: grows with context used, its mood follows the bot's */
+.bot .soil { fill: #6b4a3a; }
+.bot .stem, .bot .branch, .bot .curl { fill: none; stroke: var(--leaf-dark); stroke-width: 2.4; stroke-linecap: round; }
+.bot .branch { stroke: var(--wood); stroke-width: 3; }
+.bot .trunk { fill: var(--wood); }
+.bot .leaf { fill: var(--leaf); stroke: var(--leaf-dark); stroke-width: 1.2; }
+.bot .canopy circle { fill: var(--leaf); stroke: var(--leaf-dark); stroke-width: 1.5; paint-order: stroke; }
+.bot .petal { fill: #ff9ccb; }
+.bot .pistil { fill: var(--working); }
+.bot.stage-tree:not(.bot-stopped) .canopy circle { fill: #4fbf73; }
+.bot-stopped { --body: hsl(var(--hue) 15% 66%); --body-dark: hsl(var(--hue) 12% 44%); --leaf: #93a898; --leaf-dark: #66786b; }
+.bot-stopped .bot-pose { transform: translate(0, 12px) rotate(-6deg); transform-origin: 60px 60px; }
 
-/* Poses come alive. transform-box makes each part rotate around its own shoulder/centre. */
-.bot .arm, .bot .bot-rig, .bot .bubble, .bot .eyes, .bot .sparkle { transform-box: fill-box; }
-.bot .eyes { transform-origin: center; animation: blink 4.5s infinite; }
-.bot-working .arm-l { transform-origin: top; animation: type 0.32s steps(6) infinite alternate; }
-.bot-working .arm-r { transform-origin: top; animation: type 0.32s steps(6) 0.16s infinite alternate; }
-.bot-working .laptop-glow { animation: glow 1.4s ease-in-out infinite; }
-.bot-working .antenna-tip { animation: glow 0.9s steps(2) infinite; }
-.bot-done .arm-wave { transform-origin: 0% 100%; animation: wave 1.1s ease-in-out infinite; }
-.bot-done .sparkle { transform-origin: center; animation: twinkle 1.8s ease-in-out infinite; }
+/* Poses come alive. Cheap: transform/opacity only, and steps() so inline SVG repaints a few times a second, not 60. transform-box makes each part turn around itself. */
+.bot .hand, .bot .bubble, .bot .sparkle, .bot .plant, .bot .wave { transform-box: fill-box; }
+.bot .plant { transform-origin: 50% 100%; }
+.bot-working .tap { animation: tap 0.32s steps(4) infinite alternate; }
+.bot-working .late, .bot-needs .late { animation-delay: 0.16s; }
+.bot-working .plant { animation: sway 3s steps(4) infinite alternate; }
 .bot-needs .bot-rig { animation: hop 0.9s cubic-bezier(.3, 0, .4, 1) infinite; }
+.bot-needs .flail { transform-origin: center; animation: flail 0.45s ease-in-out infinite alternate; }
+.bot-needs .plant { animation: shake 0.45s steps(3) infinite alternate; }
 .bot-needs .bubble { transform-origin: 20% 100%; animation: pop 0.9s ease-in-out infinite; }
-.bot-needs .arm-up { transform-origin: 0% 100%; animation: flail 0.45s ease-in-out infinite alternate; }
-.bot-questions .arm-wave { transform-origin: 0% 100%; animation: wave 1.6s ease-in-out infinite; }
 .bot-questions .bubble { transform-origin: 20% 100%; animation: pop 1.6s ease-in-out infinite; }
-.bot-stopped .eyes { animation: none; }
-.bot-stopped .zzz text { animation: float 3s ease-in infinite; }
-.bot-stopped .zzz .z2 { animation-delay: 1s; }
-.bot-stopped .zzz .z3 { animation-delay: 2s; }
+.bot-questions .plant { transform: rotate(-6deg); }
+
+@keyframes glow-pulse { 50% { opacity: 0.6; } }
+@keyframes tap { from { transform: translateY(0); } to { transform: translateY(3px); } }
+@keyframes sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+@keyframes shake { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
 
 @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
 @keyframes type { from { transform: rotate(-6deg) translateY(0); } to { transform: rotate(6deg) translateY(2px); } }
-@keyframes glow { 50% { opacity: 0.9; } }
 @keyframes wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-28deg); } }
 @keyframes twinkle { 0%, 100% { transform: scale(0.6) rotate(0deg); opacity: 0.4; } 50% { transform: scale(1.1) rotate(45deg); opacity: 1; } }
 @keyframes hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-9px); } 60% { transform: translateY(-9px); } }

@@ -59,7 +59,7 @@ test('report posts kind, paneId and payload with the token', async () => {
   assert.deepEqual(JSON.parse(seen.init.body), { paneId: 'pane-1', kind: 'hook', payload: { hook_event_name: 'Stop' } });
 });
 
-test('report does nothing outside a Claude Team pane or with bad input', async () => {
+test('report does nothing outside a Jitoo Team pane or with bad input', async () => {
   const fetchImpl = async () => assert.fail('must not call');
   assert.equal(await report({ kind: 'hook', payloadText: '{}', env: {}, fetchImpl }), false);
   assert.equal(await report({ kind: 'hook', payloadText: 'not json', env, fetchImpl }), false);
@@ -111,7 +111,7 @@ test('hookOutput adds the flow instruction on SessionStart, for the pane folder'
 
 test('hookOutput falls back to the payload cwd and stays silent otherwise', () => {
   assert.equal(contextOf(hookOutput(start(), env)).additionalContext, flowInstruction('/from/payload'));
-  assert.equal(hookOutput(start(), {}), '', 'outside a Claude Team pane');
+  assert.equal(hookOutput(start(), {}), '', 'outside a Jitoo Team pane');
   assert.equal(hookOutput(start({ cwd: undefined }), env), '', 'no folder known');
   assert.equal(hookOutput(start({ cwd: 'relative' }), env), '');
   assert.equal(hookOutput('{"hook_event_name":"Stop","cwd":"/x"}', env), '');

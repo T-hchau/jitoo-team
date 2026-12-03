@@ -4,7 +4,7 @@
 //                                  where it hands Claude the pane's standing instructions
 //   `node report.js statusline`  — as the statusLine command: reports, then prints the
 //                                  user's own statusline (or a simple fallback line)
-// Reads the JSON payload on stdin and forwards it to the Claude Team server.
+// Reads the JSON payload on stdin and forwards it to the Jitoo Team server.
 // Must never block or break Claude: short timeouts, errors ignored, always exit 0.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

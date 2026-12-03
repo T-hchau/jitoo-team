@@ -33,7 +33,7 @@ test('serves the page on 127.0.0.1', async () => {
   const res = await call();
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'], /text\/html/);
-  assert.match(res.body, /Claude Team/);
+  assert.match(res.body, /Jitoo Team/);
 });
 
 test('serves static assets with the right type', async () => {

@@ -1,7 +1,7 @@
 // The left sidebar: filter chips, one compact card per bot grouped by folder, and "Start another bot".
 // Browser only; the choices it makes (grouping, order, filters) are in layout.js and overview.js.
 import { compact } from './widgets.js';
-import { botMarkup, hueFor } from './bot.js';
+import { WRAP_UP_PCT, botMarkup, hueFor } from './bot.js';
 import { LANES, PAUSED_SUMMARY, actionsFor, groupByLane, justFinished, laneOf, sparkPoints, summaryOf, tokensOf } from './overview.js';
 import { groupByFolder, listSignature, startableFolders } from './layout.js';
 import { el, svg, since, tickDurations, innerButton, opensOnClick, focusOf, restoreFocus, shortPath } from './dom.js';
@@ -75,7 +75,7 @@ function card(session, actions, selected) {
 
   // Like the design: the bot on the left, everything else in one column beside it.
   const bot = el('div', 'card-bot');
-  bot.innerHTML = botMarkup(lane.id, hueFor(session.cwd)); // constant shapes only, no user text
+  bot.innerHTML = botMarkup(lane.id, hueFor(session.cwd), state.contextPct); // constant shapes only, no user text
   const main = el('div', 'card-main');
   const top = el('div', 'card-top');
   const pill = el('span', 'pill');
@@ -92,6 +92,11 @@ function card(session, actions, selected) {
 
   const foot = el('footer', 'card-foot');
   if (typeof state.contextPct === 'number') foot.append(ring(state.contextPct));
+  if (state.contextPct >= WRAP_UP_PCT && !session.exited && !session.paused) {
+    const note = el('span', 'wrap-up', 'Grown into a tree: time to wrap up');
+    note.title = 'The context is big. Finish this step, write a handoff and start a fresh chat.';
+    foot.append(note);
+  }
   if (state.tokenHistory?.length) foot.append(spark(state.tokenHistory));
   if (state.tasks?.total) {
     const { done, total } = state.tasks;

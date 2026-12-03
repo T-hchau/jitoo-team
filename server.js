@@ -1,4 +1,4 @@
-// Claude Team server: binds to loopback only and wires HTTP, WebSocket, PTY sessions,
+// Jitoo Team server: binds to loopback only and wires HTTP, WebSocket, PTY sessions,
 // status reporting and the resume registry.
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -301,7 +301,7 @@ function intOr(value, fallback) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
-  // Set by the Desktop app's launcher: stop when the last Claude Team tab is closed.
+  // Set by the Desktop app's launcher: stop when the last Jitoo Team tab is closed.
   const autoStop = process.env.CLAUDE_TEAM_AUTO_STOP === '1';
   let shutdown = () => process.exit(0);
   startServer({
@@ -309,12 +309,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     autoResume: true,
     autoStopMs: autoStop ? AUTO_STOP_MS : undefined,
     onIdle: () => {
-      console.log('No Claude Team page open: stopping.');
+      console.log('No Jitoo Team page open: stopping.');
       shutdown();
     },
   })
     .then((app) => {
-      console.log(`Claude Team running at http://${HOST}:${app.port}${autoStop ? ' (stops when its last tab closes)' : ''}`);
+      console.log(`Jitoo Team running at http://${HOST}:${app.port}${autoStop ? ' (stops when its last tab closes)' : ''}`);
       shutdown = () => app.close().then(() => process.exit(0));
       process.on('SIGINT', () => shutdown());
       process.on('SIGTERM', () => shutdown());

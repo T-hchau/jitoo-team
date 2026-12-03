@@ -1,10 +1,16 @@
-// Claude Team.app logic — a native macOS window (WebKit) around the local dashboard.
+// Jitoo Team.app logic — a native macOS window (WebKit) around the local dashboard.
 // JavaScript for Automation (built into macOS). Loaded at each launch by the compiled stub
 // (scripts/app-stub.js), which provides ROOT. Edit freely: no app rebuild needed.
 ObjC.import('Cocoa');
 ObjC.import('WebKit');
 
-const URL = 'http://127.0.0.1:7420';
+/** The port saved in data/port (one number), else 7420. scripts/launch.sh reads the same file. */
+function savedPort() {
+  const text = $.NSString.stringWithContentsOfFileEncodingError(`${ROOT}/data/port`, $.NSUTF8StringEncoding, null);
+  const port = text && !text.isNil() ? Number(text.js.trim()) : NaN;
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 7420;
+}
+const URL = `http://127.0.0.1:${savedPort()}`;
 // AppKit constants (numeric: the JXA bridge doesn't expose every enum).
 const STYLE = 1 | 2 | 4 | 8; // titled | closable | miniaturizable | resizable
 const BACKING_BUFFERED = 2;
@@ -19,7 +25,7 @@ let windowDelegate;
 let folderPicker;
 
 ObjC.registerSubclass({
-  name: 'ClaudeTeamWindowDelegate',
+  name: 'JitooTeamWindowDelegate',
   protocols: ['NSWindowDelegate'],
   methods: {
     // Closing the window quits the app; the server then stops itself (no page connected).
@@ -36,7 +42,7 @@ const FAST_CANCEL_MS = 300; // nobody cancels a dialog this fast: the panel neve
 let pendingDir = '';
 
 ObjC.registerSubclass({
-  name: 'ClaudeTeamFolderPicker',
+  name: 'JitooTeamFolderPicker',
   protocols: ['WKScriptMessageHandler'],
   methods: {
     'userContentController:didReceiveScriptMessage:': {
@@ -98,7 +104,7 @@ function menuWith(title, items) {
 // Standard menus so ⌘C / ⌘V / ⌘A / ⌘R / ⌘Q work inside the web view.
 function buildMenus() {
   const main = $.NSMenu.alloc.init;
-  main.addItem(menuWith('Claude Team', [['Quit Claude Team', 'terminate:', 'q']]));
+  main.addItem(menuWith('Jitoo Team', [['Quit Jitoo Team', 'terminate:', 'q']]));
   main.addItem(menuWith('Edit', [
     ['Undo', 'undo:', 'z'], ['Redo', 'redo:', 'Z'],
     ['Cut', 'cut:', 'x'], ['Copy', 'copy:', 'c'], ['Paste', 'paste:', 'v'], ['Select All', 'selectAll:', 'a'],
@@ -111,14 +117,14 @@ function buildMenus() {
 function openWindow() {
   const frame = $.NSMakeRect(0, 0, 1440, 900);
   window = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(frame, STYLE, BACKING_BUFFERED, false);
-  window.title = 'Claude Team';
+  window.title = 'Jitoo Team';
   window.releasedWhenClosed = false;
-  windowDelegate = $.ClaudeTeamWindowDelegate.alloc.init;
+  windowDelegate = $.JitooTeamWindowDelegate.alloc.init;
   window.delegate = windowDelegate;
 
   const config = $.WKWebViewConfiguration.alloc.init;
   try {
-    folderPicker = $.ClaudeTeamFolderPicker.alloc.init;
+    folderPicker = $.JitooTeamFolderPicker.alloc.init;
     config.userContentController.addScriptMessageHandlerName(folderPicker, 'pickFolder');
   } catch (e) {
     // No native picker: the page falls back to the server's osascript picker.
@@ -129,7 +135,7 @@ function openWindow() {
   webView.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString(URL)));
 
   window.center;
-  window.setFrameAutosaveName('ClaudeTeamMainWindow'); // remembers size and position
+  window.setFrameAutosaveName('JitooTeamMainWindow'); // remembers size and position
   window.makeKeyAndOrderFront(null);
   $.NSApp.activateIgnoringOtherApps(true);
 }
@@ -141,7 +147,7 @@ function run() {
     // Start the server if needed (no browser).
     app.doShellScript(`/bin/zsh -l '${ROOT}/scripts/launch.sh' --no-open`);
   } catch (e) {
-    app.displayAlert('Claude Team could not start', { message: `${e}\n\nLog: ${ROOT}/data/server.log` });
+    app.displayAlert('Jitoo Team could not start', { message: `${e}\n\nLog: ${ROOT}/data/server.log` });
     $.NSApp.terminate(null);
     return;
   }

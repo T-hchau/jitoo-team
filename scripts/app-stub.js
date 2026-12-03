@@ -1,4 +1,4 @@
-// Compiled into Claude Team.app. Kept tiny on purpose: it loads the real app logic from the
+// Compiled into Jitoo Team.app. Kept tiny on purpose: it loads the real app logic from the
 // project (scripts/app-main.js) at every launch, so changes there need no rebuild — macOS
 // won't let scripts replace an app bundle once it has been opened.
 ObjC.import('Foundation');
@@ -20,7 +20,7 @@ function run() {
   } catch (e) {
     const app = Application.currentApplication();
     app.includeStandardAdditions = true;
-    app.displayAlert('Claude Team could not load', { message: String(e) });
+    app.displayAlert('Jitoo Team could not load', { message: String(e) });
     $.NSApp.terminate(null);
     return;
   }

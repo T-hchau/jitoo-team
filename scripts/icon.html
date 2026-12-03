@@ -1,42 +1,20 @@
-<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
+<!doctype html><html><head><meta charset="utf-8">
+<!-- App icon source: Jitoo (from public/bot.js, without sunglasses or flower) on a glowing indigo tile.
+     Rendered once to scripts/icon.png (1024px), which make-desktop-app.sh uses as is. -->
+<link rel="stylesheet" href="../public/style.css">
 <style>
-  html, body { margin: 0; width: 1024px; height: 1024px; background: transparent; }
-  /* macOS icon grid: 824px rounded square centered in 1024px. */
-  .tile {
-    position: absolute; left: 100px; top: 100px; width: 824px; height: 824px;
-    border-radius: 185px; overflow: hidden;
-    background: linear-gradient(160deg, #2a2f36 0%, #15181c 55%, #0d0f12 100%);
-    box-shadow: inset 0 2px 0 rgba(255,255,255,0.08);
-  }
-  .grid {
-    position: absolute; inset: 120px; display: grid;
-    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 36px;
-  }
-  .pane {
-    border-radius: 28px; background: #0b0d10; border: 6px solid #343a42;
-    display: flex; flex-direction: column; overflow: hidden;
-  }
-  .pane.hot { border-color: #d97757; box-shadow: 0 0 40px rgba(217,119,87,0.45); }
-  .bar { height: 34px; background: #20242a; }
-  .hot .bar { background: #d97757; }
-  .lines { padding: 26px 24px; display: flex; flex-direction: column; gap: 18px; }
-  .line { height: 14px; border-radius: 7px; background: #3b424b; }
-  .line.short { width: 55%; }
-  .line.mid { width: 78%; }
-  .cursor { width: 30px; height: 30px; background: #d97757; border-radius: 4px; }
-</style>
-</head>
-<body>
-  <div class="tile">
-    <div class="grid">
-      <div class="pane hot"><div class="bar"></div><div class="lines"><div class="line mid"></div><div class="line short"></div><div class="cursor"></div></div></div>
-      <div class="pane"><div class="bar"></div><div class="lines"><div class="line"></div><div class="line mid"></div><div class="line short"></div></div></div>
-      <div class="pane"><div class="bar"></div><div class="lines"><div class="line short"></div><div class="line"></div></div></div>
-      <div class="pane"><div class="bar"></div><div class="lines"><div class="line mid"></div><div class="line short"></div><div class="line mid"></div></div></div>
-    </div>
-  </div>
-</body>
-</html>
+  html, body { margin: 0; width: 1024px; height: 1024px; background: transparent !important; background-image: none !important; }
+  *, *::before, *::after { animation: none !important; }
+  .tile { position: absolute; left: 100px; top: 100px; overflow: hidden; box-shadow: inset 0 3px 0 rgba(255,255,255,.12); }
+  .dots { position: absolute; inset: 0; opacity: .35; background-image: radial-gradient(rgba(255,255,255,.35) 3px, transparent 3.6px); }
+  .bot-wrap { position: absolute; }
+  .bot-wrap .bot { width: 100%; height: 100%; --body: inherit; --body-dark: inherit; }
+  .tile .bot .feat { stroke: var(--feat); }
+  .tile .bot .sparkle { fill: var(--lane); }
+  .tile .bot .zzz text { fill: #5ee8b5; font-weight: 900; }
+  .tile .bot .zzz .z1 { font-size: 10px; } .tile .bot .zzz .z2 { font-size: 12px; } .tile .bot .zzz .z3 { font-size: 14px; }
+</style></head><body><div class="tile" style="width:824px;height:824px;border-radius:185px;background:radial-gradient(circle at 50% 78%, color-mix(in srgb, #5ee8b5 22%, transparent) 0%, transparent 45%), linear-gradient(165deg, #3a3375 0%, #221e45 50%, #14112b 100%);
+    --body:#c9b8ff;--body-dark:#7d68c9;--lane:#5ee8b5;--feat:#5ee8b5">
+    <div class="dots" style="background-size:52px 52px"></div>
+    <div class="bot-wrap" style="left:-38px;top:-105px;width:900px;height:900px"><svg class="bot bot-done stage-sprout" viewBox="0 0 120 120" style="--hue:0" aria-hidden="true"><g class="glow"><path class="glow-beam" d="M38 106 L47 84 H73 L82 106z"/><ellipse class="glow-halo" cx="60" cy="106" rx="36" ry="8"/><ellipse class="glow-halo" cx="60" cy="106" rx="27" ry="6"/><ellipse class="glow-ring" cx="60" cy="106" rx="22" ry="4.5"/><ellipse class="glow-core" cx="60" cy="106" rx="12" ry="2.2"/></g><g class="bot-rig"><g class="bot-pose"><g class="plant plant-sprout"><path class="stem" d="M60 42 V31"/><path class="leaf" transform="translate(60 32) scale(-1 1) rotate(-45) scale(0.75)" d="M0 0 q6 -6 13 -1 q-6 6 -13 1z"/><path class="leaf" transform="translate(60 32) rotate(-45) scale(0.75)" d="M0 0 q6 -6 13 -1 q-6 6 -13 1z"/></g><rect class="head" x="34" y="40" width="52" height="40" rx="16"/><ellipse class="soil" cx="60" cy="40.5" rx="8" ry="2.6"/><rect class="face" x="41" y="47" width="38" height="26" rx="10"/><path class="feat" d="M47 59 h9 M64 59 h9"/><path class="feat mouth" d="M55 67 h10"/><path class="drop" d="M90 40 q4 6 0 8 q-4 -2 0 -8z"/><path class="sparkle" d="M98 28 l2 -6 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2z"/><circle class="hand" cx="28" cy="82" r="7"/><circle class="hand" cx="92" cy="74" r="7"/></g></g></svg></div>
+  </div></body></html>

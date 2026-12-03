@@ -1,7 +1,8 @@
 {
-  "name": "claude-team",
+  "name": "jitoo-team",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Local web dashboard to run and monitor several Claude Code sessions on one screen",
   "type": "module",
   "main": "server.js",
