@@ -26,6 +26,7 @@ test('instruction names the absolute flows folder, reuse rule and file format', 
   assert.match(text, /\/Users\/x\/My Project\/\.claude-team\/flows\/<feature-slug>\.json/);
   assert.match(text, /already exists/);
   assert.match(text, /before editing/);
+  assert.match(text, /When the feature is committed, delete its chart file/);
   for (const key of ['"feature"', '"nodes"', '"id"', '"label"', '"files"', '"edges"']) assert.ok(text.includes(key), key);
 });
 

@@ -40,6 +40,7 @@ When you design or build a feature, keep a flowchart of how that feature's logic
 - Keep one file per feature: ${dir}/<feature-slug>.json
 - Before creating one, list ${dir}. If a chart for the same feature already exists (maybe from an earlier session), update that file instead of creating another.
 - Write or update the chart before editing the feature's code, and update it when the design changes.
+- When the feature is committed, delete its chart file. Keep ${project}: it describes the whole project, not one feature.
 - Skip it for work that is not a feature (questions, reviews, one-line fixes).
 - Format (JSON only):
   { "feature": "Add session", "part": "sessions", "nodes": [ { "id": "click", "label": "User clicks New", "files": ["public/app.js"] }, { "id": "api", "label": "POST /api/sessions", "files": ["src/http.js"] } ], "edges": [ ["click", "api", "the folder to open"] ] }
