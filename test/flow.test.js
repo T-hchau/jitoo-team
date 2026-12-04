@@ -395,7 +395,34 @@ test('crossingPairs: crossing segments only, never ones sharing an end', () => {
 test('designNotes: a clean graph says so', () => {
   const notes = designNotes(graph(['a', 'b', 'c'], [['a', 'b'], ['b', 'c']]));
   assert.equal(notes.clean, true);
-  assert.equal(notes.text, 'Clean: no loops, hubs or crossings');
+  assert.equal(notes.text, 'Clean: no loops, hubs, crossings or file problems');
+  assert.deepEqual(notes.byNode, {});
+});
+
+const checked = (checks) => ({ ...graph(['a', 'b'], [['a', 'b']]), checks });
+
+test('designNotes: missing and unowned files each add a note, first 3 paths by name, then how many more', () => {
+  const notes = designNotes(checked({ missing: ['src/b.js'], unowned: ['z.js', 'x.js', 'y.js', 'w.js', 'v.js'] }));
+  assert.equal(notes.clean, false);
+  assert.equal(notes.text, '⚠ 1 listed file missing: src/b.js · 5 files not in any part: v.js, w.js, x.js and 2 more');
+  const two = designNotes(checked({ missing: ['b.js', 'a.js'], unowned: ['x.js'] }));
+  assert.equal(two.text, '⚠ 2 listed files missing: a.js, b.js · 1 file not in any part: x.js');
+  assert.equal(designNotes(checked({ missing: [], unowned: ['a.js', 'b.js', 'c.js'] })).text, '⚠ 3 files not in any part: a.js, b.js, c.js', 'exactly 3: no "more"');
+});
+
+test('designNotes: a part that lists a missing file gets a warning on its card', () => {
+  const flow = checked({ missing: ['src/gone.js'], unowned: null });
+  flow.nodes[0].files = ['/p/src/a.js', '/p/src/gone.js'];
+  flow.nodes[1].files = ['/p/lib/src/gone.js.bak', '/p/xsrc/gone.js'];
+  assert.deepEqual(designNotes(flow).byNode, { a: ["Lists a file that doesn't exist: src/gone.js"] });
+});
+
+test('designNotes: empty checks, unowned not known yet, or no checks at all read as clean', () => {
+  for (const checks of [{ missing: [], unowned: [] }, { missing: [], unowned: null }, undefined]) {
+    const notes = designNotes(checked(checks));
+    assert.equal(notes.clean, true, JSON.stringify(checks));
+    assert.deepEqual(notes.byNode, {});
+  }
 });
 
 test('designNotes: names a loop as its path back to the start', () => {

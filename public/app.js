@@ -162,6 +162,7 @@ const cardActions = {
   flow: (id, kind) => openChartFull(id, kind),
   resume: (s) => resumePane(s),
   drawGraph: (s) => conn.send({ type: 'draw-graph', id: s.id }),
+  fixGraph: (s) => openFixGraph(s.id),
   forget: (s) => fetch(`/api/dormant?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' }),
 };
 
@@ -546,6 +547,22 @@ document.getElementById('new-cancel').addEventListener('click', () => newBotDial
 newBotDialog.addEventListener('close', () => setHistoryOpen(false));
 // A click on the backdrop (the dialog itself has no padding) closes it.
 newBotDialog.addEventListener('click', (e) => { if (e.target === newBotDialog) newBotDialog.close(); });
+
+// "Fix graph": one note for the bot about its project graph; Send asks it to fix the graph.
+const fixDialog = document.getElementById('fix-graph');
+const fixNote = document.getElementById('fix-note');
+let fixFor = null;
+function openFixGraph(id) {
+  fixFor = id;
+  fixNote.value = '';
+  fixDialog.showModal();
+  fixNote.focus();
+}
+document.getElementById('fix-graph-form').addEventListener('submit', () => {
+  conn.send({ type: 'fix-graph', id: fixFor, note: fixNote.value });
+});
+document.getElementById('fix-cancel').addEventListener('click', () => fixDialog.close());
+fixDialog.addEventListener('click', (e) => { if (e.target === fixDialog) fixDialog.close(); });
 
 /** "Start another bot": one click on a recent folder. */
 async function startFolder(cwd) {

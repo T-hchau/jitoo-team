@@ -12,7 +12,7 @@ import { SessionManager, ensureSpawnHelperExecutable } from './src/sessions.js';
 import { attachWebSocket } from './src/ws.js';
 import { buildLaunch, buildPaneSettings, findOnPath, isSessionId, userStatusLineFrom, validateCwd } from './src/launch.js';
 import { FlowWatcher } from './src/flows.js';
-import { graphRequest } from './src/flow-instruction.js';
+import { cleanNote, fixRequest, graphRequest } from './src/flow-instruction.js';
 import { atPrompt } from './public/overview.js';
 import { Registry } from './src/registry.js';
 import { chooseFolder, listProjects } from './src/folders.js';
@@ -245,14 +245,18 @@ export function startServer({
   ];
 
   server.on('request', createHandler({ getPort, token, mounts, routes }));
-  /** Ask a bot to draw its project graph, only while it waits at its prompt (keys would answer a dialog otherwise). */
-  function drawGraph(id) {
+  /** Type request(cwd) into a bot, only while it waits at its prompt (keys would answer a dialog otherwise). */
+  function askAtPrompt(id, request) {
     const info = typeof id === 'string' ? manager.info(id) : null;
     if (!info || !atPrompt(store.pane(id), info.exited)) return false;
-    return manager.submit(id, graphRequest(info.cwd));
+    return manager.submit(id, request(info.cwd));
   }
+  /** Ask a bot to draw its project graph. */
+  const drawGraph = (id) => askAtPrompt(id, graphRequest);
+  /** Ask a bot to fix its project graph; `note` says what's wrong (blank: check it again). */
+  const fixGraph = (id, note) => askAtPrompt(id, (cwd) => fixRequest(cwd, cleanNote(note)));
 
-  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, flows: () => flows.all(), drawGraph });
+  const { wss, broadcast } = attachWebSocket(server, { manager, store, getPort, dormant, flows: () => flows.all(), drawGraph, fixGraph });
   const flows = new FlowWatcher({ intervalMs: flowsPollMs, onChange: (cwd, charts) => broadcast({ type: 'flows', cwd, ...charts }) });
   // Charts are watched for every bot's folder: running, ended and paused.
   const syncFlows = () => flows.sync([...manager.list().map((s) => s.cwd), ...dormant().map((e) => e.cwd)]);
@@ -290,7 +294,7 @@ export function startServer({
     server.listen(port, HOST, () => {
       server.off('error', reject);
       if (autoResume) resumeSaved(); // needs the port: panes report back to it
-      resolvePromise({ server, token, port: getPort(), manager, store, registry, drawGraph, close });
+      resolvePromise({ server, token, port: getPort(), manager, store, registry, drawGraph, fixGraph, close });
     });
   });
 }

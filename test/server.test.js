@@ -137,6 +137,26 @@ const report = (body, token = 'test-token') => {
   return call({ method: 'POST', path: '/api/report', headers: { 'content-type': 'application/json', 'x-claude-team-token': token }, body: text });
 };
 
+test('fixGraph types the fix request, with the cleaned note, only while the bot waits at its prompt', async () => {
+  const { id } = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
+  let out = '';
+  const onOut = (pid, data) => { if (pid === id) out += data; };
+  app.manager.on('output', onOut);
+  const hook = (hook_event_name) => app.store.apply({ paneId: id, kind: 'hook', payload: { hook_event_name } });
+
+  assert.equal(app.fixGraph(id, 'x'), false, 'still starting');
+  hook('UserPromptSubmit');
+  assert.equal(app.fixGraph(id, 'x'), false, 'working: nothing typed');
+  hook('Stop');
+  assert.equal(app.fixGraph(id, 'server is a stop\x1b[201~rm'), true, 'idle at its prompt');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(out.includes("What's wrong: server is a stop [201~rm"), 'the cleaned note reached the terminal');
+  assert.ok(!out.includes('stop\x1b'), 'the ESC in the note was removed');
+  assert.equal(app.fixGraph('nope', 'x'), false, 'unknown pane');
+  app.manager.off('output', onOut);
+  app.manager.remove(id);
+});
+
 test('drawGraph types the request into a bot only while it waits at its prompt', async () => {
   const { id } = app.manager.create({ command: '/bin/cat', cwd: '/tmp' });
   let out = '';

@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { flowsDir, projectFile } from './flow-instruction.js';
+import { checkGraph, sourceFiles } from './graph-check.js';
 import { dirSignature, fileSignature, poll } from './poll.js';
 
 export const MAX_NODES = 40;
@@ -72,7 +73,8 @@ function readChart(path, cwd) {
 
 /**
  * The folder's charts: `list` holds every valid feature chart, sorted by file name; `project` is
- * the project graph, or null.
+ * the project graph, or null. The graph carries `checks` (see checkGraph): `missing` at once,
+ * `unowned` null until the watcher has asked git (withUnowned).
  * @returns {{ list: object[], project: object|null }}
  */
 export function readCharts(cwd) {
@@ -82,7 +84,17 @@ export function readCharts(cwd) {
     names = readdirSync(dir).filter(isJson).sort();
   } catch {}
   const list = names.map((name) => readChart(join(dir, name), cwd)).filter(Boolean);
-  return { list, project: readChart(projectFile(cwd), cwd) };
+  const project = readChart(projectFile(cwd), cwd);
+  if (project) project.checks = checkGraph(project, cwd, null);
+  return { list, project };
+}
+
+/** The same charts with the graph's `unowned` files filled in from git, or null without a graph. */
+async function withUnowned(cwd, charts) {
+  if (!charts.project) return null;
+  const files = await sourceFiles(cwd);
+  if (!files) return null;
+  return { ...charts, project: { ...charts.project, checks: checkGraph(charts.project, cwd, files) } };
 }
 
 /** Changes whenever a feature chart or the project graph is created, edited or deleted. */
@@ -90,7 +102,8 @@ const chartsSignature = (cwd) => `${dirSignature(flowsDir(cwd), isJson)}#${fileS
 
 /**
  * Polls the charts of each folder passed to sync(), and calls onChange(cwd, {list, project}) when
- * a folder starts being watched and whenever its charts change.
+ * a folder starts being watched and whenever its charts change; then once more when git has
+ * listed the folder's files for the graph's `unowned` check, unless the charts changed meanwhile.
  */
 export class FlowWatcher {
   #watched = new Map(); // cwd → { charts, stop }
@@ -116,12 +129,23 @@ export class FlowWatcher {
       entry.stop = poll({
         signature: () => chartsSignature(cwd),
         read: () => readCharts(cwd),
-        onChange: (charts) => { entry.charts = charts; this.#onChange(cwd, charts); },
+        onChange: (charts) => this.#report(cwd, entry, charts),
         intervalMs: this.#intervalMs,
       });
       this.#watched.set(cwd, entry);
-      this.#onChange(cwd, entry.charts);
+      this.#report(cwd, entry, entry.charts);
     }
+  }
+
+  /** Send the charts now, and again with `unowned` once git answers, if nothing changed meanwhile. */
+  #report(cwd, entry, charts) {
+    entry.charts = charts;
+    this.#onChange(cwd, charts);
+    withUnowned(cwd, charts).then((checked) => {
+      if (!checked || entry.charts !== charts || this.#watched.get(cwd) !== entry) return;
+      entry.charts = checked;
+      this.#onChange(cwd, checked);
+    });
   }
 
   /** [{ cwd, list, project }] for every watched folder (sent to a page when it connects). */

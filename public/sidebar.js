@@ -49,7 +49,7 @@ function confetti(age) {
   return burst;
 }
 
-/** The action buttons a bot offers (Resume, Draw project graph, Forget), as a row; null when none. */
+/** The action buttons a bot offers (Resume, Draw project graph, Fix graph, Forget), as a row; null when none. */
 export function actionRow(session, actions, className = 'card-actions') {
   const offered = actionsFor(session);
   if (!offered.length) return null;

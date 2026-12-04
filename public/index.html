@@ -122,6 +122,16 @@
     </form>
     <section id="history" class="history" aria-label="Past sessions" hidden></section>
   </dialog>
+  <dialog id="fix-graph" class="new-bot" aria-label="Fix graph">
+    <form id="fix-graph-form" class="new-session" method="dialog">
+      <h2>Fix graph</h2>
+      <input id="fix-note" name="note" maxlength="1000" placeholder="What's wrong? Leave blank to check it again" autocomplete="off">
+      <div class="new-row">
+        <button type="button" id="fix-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn primary">Send</button>
+      </div>
+    </form>
+  </dialog>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

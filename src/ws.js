@@ -4,7 +4,7 @@
 //                | {type:'status', id, state} | {type:'account', state} | {type:'dormant', list}
 //                | {type:'flows', cwd, list, project}
 // Client → server: {type:'input', id, data} | {type:'resize', id, cols, rows} | {type:'redraw', id}
-//                | {type:'draw-graph', id}
+//                | {type:'draw-graph', id} | {type:'fix-graph', id, note}
 import { WebSocketServer } from 'ws';
 import { isAllowedHost, isAllowedOrigin } from './guard.js';
 
@@ -20,9 +20,9 @@ export function upgradeAllowed(headers, port) {
  * @param {{ manager: import('./sessions.js').SessionManager, store: import('./status/store.js').StatusStore,
  *           getPort: () => number, dormant?: () => object[],
  *           flows?: () => {cwd: string, list: object[], project: object|null}[],
- *           drawGraph?: (id: string) => void }} deps
+ *           drawGraph?: (id: string) => void, fixGraph?: (id: string, note: unknown) => void }} deps
  */
-export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], flows = () => [], drawGraph = () => {} }) {
+export function attachWebSocket(server, { manager, store, getPort, dormant = () => [], flows = () => [], drawGraph = () => {}, fixGraph = () => {} }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
@@ -49,6 +49,8 @@ export function attachWebSocket(server, { manager, store, getPort, dormant = () 
     redraw: (msg) => manager.redraw(msg.id),
     // The card's "Draw project graph" button: ask the bot to draw its project graph.
     'draw-graph': (msg) => drawGraph(msg.id),
+    // The card's "Fix graph" dialog: ask the bot to fix its graph, with what's wrong.
+    'fix-graph': (msg) => fixGraph(msg.id, msg.note),
   };
 
   wss.on('connection', (ws) => {

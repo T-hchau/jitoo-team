@@ -130,6 +130,7 @@ export const PAUSED_SUMMARY = { verb: 'Paused.', text: 'Resume it to pick up the
 const CARD_ACTIONS = [
   { id: 'resume', label: '↻ Resume', title: 'Start this conversation again', when: (s) => s.resumable, run: (a, s) => a.resume?.(s) },
   { id: 'graph', label: 'Draw project graph', title: 'Ask this bot to draw the graph of its project’s main parts', when: (s) => !s.charts?.project && atPrompt(s.state, s.exited), run: (a, s) => a.drawGraph?.(s) },
+  { id: 'fix-graph', label: 'Fix graph', title: 'Tell this bot what’s wrong with its project graph, or ask it to check it again', when: (s) => !!s.charts?.project && atPrompt(s.state, s.exited), run: (a, s) => a.fixGraph?.(s) },
   { id: 'forget', label: 'Forget', title: 'Remove this card (the conversation stays in Claude history)', when: (s) => s.paused, run: (a, s) => a.forget?.(s) },
 ];
 

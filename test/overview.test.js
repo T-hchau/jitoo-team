@@ -177,12 +177,31 @@ test('Draw project graph: offered to an idle bot whose project has no graph yet'
   const idle = { state: { status: 'idle' }, charts: { feature: null, project: null } };
   assert.deepEqual(offered(idle), ['graph']);
   assert.deepEqual(offered({ ...idle, charts: undefined }), ['graph'], 'no charts known at all');
-  assert.deepEqual(offered({ ...idle, charts: { project: { nodes: [] } } }), [], 'the graph exists');
+  assert.deepEqual(offered({ ...idle, charts: { project: { nodes: [] } } }), ['fix-graph'], 'the graph exists: fix it instead');
   assert.deepEqual(offered({ ...idle, state: { status: 'working' } }), [], 'busy: ask once it is done');
   assert.deepEqual(offered({ ...idle, state: { status: 'needs-input' } }), []);
   assert.deepEqual(offered(pausedSession(entry)), ['resume', 'forget'], 'paused: resume it first');
   const calls = [];
   actionsFor(idle)[0].run({ drawGraph: (s) => calls.push(s) }, idle);
+  assert.deepEqual(calls, [idle]);
+});
+
+test('Fix graph: offered to an idle bot that has a graph, never together with Draw project graph', () => {
+  const offered = (s) => actionsFor(s).map((a) => a.id);
+  const idle = { state: { status: 'idle' }, charts: { feature: null, project: { nodes: [] } } };
+  assert.deepEqual(offered(idle), ['fix-graph']);
+  assert.deepEqual(offered({ ...idle, charts: { project: null } }), ['graph'], 'no graph: draw it instead');
+  assert.deepEqual(offered({ ...idle, state: { status: 'working' } }), [], 'busy');
+  assert.deepEqual(offered({ ...idle, state: { status: 'needs-input' } }), [], 'a prompt would take the keys');
+  assert.deepEqual(offered({ ...idle, exited: true }), [], 'ended');
+  for (const status of ['idle', 'working', 'needs-input']) {
+    for (const project of [null, { nodes: [] }]) {
+      const ids = offered({ state: { status }, charts: { project } });
+      assert.ok(!(ids.includes('graph') && ids.includes('fix-graph')), `${status} ${!!project}`);
+    }
+  }
+  const calls = [];
+  actionsFor(idle)[0].run({ fixGraph: (s) => calls.push(s) }, idle);
   assert.deepEqual(calls, [idle]);
 });
 

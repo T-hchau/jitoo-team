@@ -314,6 +314,25 @@ function pathBetween(edges, from, to) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** The first SHOWN_PATHS paths by name, then "and N more". */
+const SHOWN_PATHS = 3;
+function pathList(paths) {
+  const sorted = [...paths].sort();
+  const rest = sorted.length - SHOWN_PATHS;
+  return sorted.slice(0, SHOWN_PATHS).join(', ') + (rest > 0 ? ` and ${rest} more` : '');
+}
+
+/** Notes on the graph's files (`flow.checks`, from the server): listed but missing, and in no part. */
+function fileNotes({ missing = [], unowned = null } = {}) {
+  return [
+    missing.length && `${plural(missing.length, 'listed file')} missing: ${pathList(missing)}`,
+    unowned?.length && `${plural(unowned.length, 'file')} not in any part: ${pathList(unowned)}`,
+  ];
+}
+
+/** Whether a part's absolute file is the folder-relative `path`. */
+const isPath = (file, path) => file === path || file.endsWith(`/${path}`);
+
 /**
  * The design check of a laid-out graph: its loops (as node paths), hubs and crossings, a short
  * line summing them up, and each part's own problems (`byNode`) for its card.
@@ -333,6 +352,7 @@ function checkDesign(flow, { links, loops, crossed, crossings }) {
     cycles.length && `${plural(cycles.length, 'loop')}: ${cycles.map(loopText).join('; ')}`,
     hubs.length && `${hubs.length === 1 ? 'hub' : 'hubs'}: ${hubs.map((h) => `${h.label} (${h.links} links)`).join(', ')}`,
     crossings && plural(crossings, 'crossing'),
+    ...fileNotes(flow.checks),
   ].filter(Boolean);
 
   const byNode = {};
@@ -342,8 +362,11 @@ function checkDesign(flow, { links, loops, crossed, crossings }) {
   const crossCount = new Map();
   for (const pair of crossed) for (const [a, b] of pair) for (const id of [a, b]) crossCount.set(id, (crossCount.get(id) ?? 0) + 1);
   for (const [id, n] of crossCount) add(id, `Its lines cross others ${plural(n, 'time')}`);
+  for (const path of flow.checks?.missing ?? []) {
+    for (const n of flow.nodes) if (n.files.some((f) => isPath(f, path))) add(n.id, `Lists a file that doesn't exist: ${path}`);
+  }
 
-  return { loops, hubs, crossed, crossings, cycles, byNode, clean: !notes.length, text: notes.length ? `⚠ ${notes.join(' · ')}` : 'Clean: no loops, hubs or crossings' };
+  return { loops, hubs, crossed, crossings, cycles, byNode, clean: !notes.length, text: notes.length ? `⚠ ${notes.join(' · ')}` : 'Clean: no loops, hubs, crossings or file problems' };
 }
 
 /**

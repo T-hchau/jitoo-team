@@ -18,7 +18,16 @@ const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a mai
   { "feature": "Project", "nodes": [ { "id": "sessions", "label": "Launch a session", "about": "Starts and resumes Claude bots in their folders", "files": ["src/sessions.js"] }, { "id": "cards", "label": "Overview cards", "about": "One card per bot: status, chart, actions", "files": ["public/overview.js"] } ], "edges": [ ["sessions", "cards", "each bot's name, folder and state"] ] }
 - Give every edge a third item: its role, what goes across it (under 60 chars). The dashboard shows it on the line when you point at a part.
 - Graph the parts that run. Leave out tests, docs and config: they link to everything and hide the design.
-- Draw the real dependencies. The dashboard flags loops, hubs (parts linked to 5 or more others) and crossing lines as design problems, so don't hide them.`;
+- "files" lists files, not folders.
+- An edge means data flowing to the part that uses it. Never draw an edge only because one part imports another's code (e.g. two parts sharing a path helper).
+- A part that only passes data on (e.g. a server routing a report to a store) is not a stop: draw the edge straight from the producer to the consumer. A request that part really handles (e.g. a chosen folder sent to start a session) is real data flow.
+- Draw the real dependencies. A real loop (a click goes in, updates come back) stays. The dashboard flags loops, hubs (parts linked to 5 or more others) and crossing lines as design problems, so don't hide them.
+- Before saving, check and fix what fails: every edge is data its target uses; no edge exists only because of an import; no edge stops at a part that only passes that data on; every listed file exists; every source file that runs belongs to a part; no tests, docs or config parts.`;
+
+/** The rules part of the requests the dashboard types into a bot: the whole graph format. */
+const graphRules = (cwd) => `- Nodes are main parts in plain words (under 80 chars), "files" are paths relative to ${cwd}, edges are [from, to, role] (node ids, then what goes across), at most 40 nodes.
+${PROJECT_FORMAT}
+Don't change any other file.`;
 
 /**
  * What the dashboard's "Draw project graph" button types into a bot's prompt. It carries the
@@ -26,9 +35,23 @@ const PROJECT_FORMAT = `- Same format as a feature chart, but each node is a mai
  */
 export function graphRequest(cwd) {
   return `Please draw the project graph for the Jitoo Team dashboard: look around the project, then write ${projectFile(cwd)} (JSON only) with the project's main parts and how they feed each other.
-- Nodes are main parts in plain words (under 80 chars), "files" are paths relative to ${cwd}, edges are [from, to, role] (node ids, then what goes across), at most 40 nodes.
-${PROJECT_FORMAT}
-Don't change any other file.`;
+${graphRules(cwd)}`;
+}
+
+export const NOTE_MAX = 1000;
+
+/**
+ * A fix note safe to type into a terminal: a string, without control characters (an ESC could end
+ * the bracketed paste early and run keys), trimmed and capped. Anything else is blank.
+ */
+export const cleanNote = (note) => (typeof note === 'string' ? note.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, NOTE_MAX).trim() : '');
+
+/** What the "Fix graph" button types: what's wrong (`note`, already cleaned), or a fresh check when blank. */
+export function fixRequest(cwd, note = '') {
+  return `Please fix the project graph at ${projectFile(cwd)}.
+${note ? `What's wrong: ${note}` : 'Check it again against the rules below.'}
+Keep what is right and change only what breaks a rule or what the note names.
+${graphRules(cwd)}`;
 }
 
 /** Instruction text for a pane started in `cwd` (absolute). */
