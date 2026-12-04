@@ -82,8 +82,12 @@ test('view settings: defaults, saved values, missing or corrupt storage', () => 
   assert.deepEqual(loadView(store('not json')), VIEW_DEFAULTS);
   assert.deepEqual(loadView(store('42')), VIEW_DEFAULTS);
   assert.deepEqual(loadView(undefined), VIEW_DEFAULTS);
-  assert.deepEqual(loadView(store('{"sidebar":false,"chart":"project","split":0.5}')), { sidebar: false, chart: 'project', split: 0.5, pos: 'bottom' });
-  assert.deepEqual(loadView(store('{"sidebar":"no","chart":"x","split":9}')), { sidebar: true, chart: 'auto', split: 0.7, pos: 'bottom' });
+  assert.deepEqual(loadView(store('{"sidebar":false,"chart":"project","split":0.5,"side":512}')), { sidebar: false, chart: 'project', split: 0.5, pos: 'bottom', side: 512 });
+  assert.deepEqual(loadView(store('{"sidebar":"no","chart":"x","split":9,"side":"wide"}')), { sidebar: true, chart: 'auto', split: 0.7, pos: 'bottom', side: 430 });
+  // The bot list's width stays in range, whole pixels.
+  assert.equal(loadView(store('{"side":50}')).side, 300);
+  assert.equal(loadView(store('{"side":5000}')).side, 720);
+  assert.equal(loadView(store('{"side":401.6}')).side, 402);
   const saved = {};
   saveView({ setItem: (k, v) => { saved[k] = v; } }, { sidebar: false, chart: 'hide', split: 0.3 });
   assert.equal(JSON.parse(saved[VIEW_KEY]).chart, 'hide');

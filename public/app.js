@@ -7,7 +7,7 @@ import { renderCards, renderFilters, renderStart } from './sidebar.js';
 import { createInspector, cardBeside } from './inspector.js';
 import { renderChartPane, renderOne, renderTiles } from './dashboard.js';
 import { tickDurations } from './dom.js';
-import { CHART_ZOOM, SPLIT_KEYS, SPLIT_RANGE, chartFraction, dividerShift, isSideways, loadView, modeOf, pickChart, saveView, stepChartZoom } from './layout.js';
+import { CHART_ZOOM, SPLIT_KEYS, SPLIT_RANGE, chartFraction, clampSide, dividerShift, isSideways, loadView, modeOf, pickChart, saveView, stepChartZoom } from './layout.js';
 import { setupZoom, termFontSize } from './zoom.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
@@ -25,6 +25,7 @@ const newBotDialog = document.getElementById('new-bot');
 const splitEl = document.getElementById('split');
 const dividerEl = document.getElementById('divider');
 const sideToggle = document.getElementById('side-toggle');
+const sideHandle = document.getElementById('side-handle');
 const chartSwitch = document.getElementById('chart-switch');
 const chartPane = { caption: document.getElementById('chart-caption'), holder: document.getElementById('chart-holder') };
 const chartAside = document.getElementById('chart-pane');
@@ -178,6 +179,7 @@ let view = loadView(localStorage);
 function setView(changes) {
   view = { ...view, ...changes };
   view.split = Math.min(SPLIT_RANGE.max, Math.max(SPLIT_RANGE.min, view.split));
+  view.side = clampSide(view.side);
   saveView(localStorage, view);
   applyView();
   render();
@@ -256,6 +258,7 @@ function renderBotView(list) {
 /** Apply the saved view to the page (the sidebar only hides while a bot is open). */
 function applyView() {
   appEl.dataset.sidebar = openId && !view.sidebar ? 'closed' : 'open';
+  appEl.style.setProperty('--side-w', `${view.side}px`);
   appEl.dataset.mode = modeOf(openId, [...panes.keys()]);
   sideToggle.textContent = view.sidebar ? '⟨ Hide bots' : 'Show bots ⟩';
   sideToggle.setAttribute('aria-pressed', String(!view.sidebar));
@@ -576,6 +579,37 @@ async function startFolder(cwd) {
 }
 
 sideToggle.addEventListener('click', () => setView({ sidebar: !view.sidebar }));
+
+// Dragging the bot list's edge only moves a guide line; the width applies once, on release, so the
+// terminals refit once instead of on every pixel (same as the chart divider).
+sideHandle.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  sideHandle.setPointerCapture(e.pointerId);
+  sideHandle.classList.add('dragging');
+  const left = sideHandle.parentElement.getBoundingClientRect().left;
+  let width = view.side;
+  const move = (ev) => {
+    width = clampSide(ev.clientX - left);
+    sideHandle.style.transform = `translateX(${width - view.side}px)`;
+  };
+  const done = (ev) => {
+    sideHandle.releasePointerCapture(ev.pointerId);
+    sideHandle.removeEventListener('pointermove', move);
+    sideHandle.removeEventListener('pointerup', done);
+    sideHandle.classList.remove('dragging');
+    sideHandle.style.transform = '';
+    setView({ side: width });
+  };
+  sideHandle.addEventListener('pointermove', move);
+  sideHandle.addEventListener('pointerup', done);
+});
+sideHandle.addEventListener('keydown', (e) => {
+  const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (dir) {
+    e.preventDefault();
+    setView({ side: view.side + dir * 20 });
+  }
+});
 chartSwitch.addEventListener('click', (e) => {
   const pick = e.target.closest('[data-pick]')?.dataset.pick;
   if (pick) setView({ chart: pick });

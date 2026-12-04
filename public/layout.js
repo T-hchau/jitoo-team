@@ -53,7 +53,10 @@ export const kindsOf = (charts) => ['feature', 'project'].filter((k) => charts?.
 export const pickChart = (charts, pick, auto) => (pick === 'hide' ? null : charts?.[pick] ? pick : charts?.[auto] ? auto : kindsOf(charts)[0] ?? null);
 
 export const VIEW_KEY = 'claude-team:view';
-export const VIEW_DEFAULTS = Object.freeze({ sidebar: true, chart: 'auto', split: 0.4, pos: 'bottom' });
+export const VIEW_DEFAULTS = Object.freeze({ sidebar: true, chart: 'auto', split: 0.4, pos: 'bottom', side: 430 });
+/** The bot list's width in px, dragged at its right edge. */
+export const SIDE_RANGE = { min: 300, max: 720 };
+export const clampSide = (px) => Math.round(Math.min(SIDE_RANGE.max, Math.max(SIDE_RANGE.min, px)));
 /** Where the chart sits beside the terminal. Left and right are tall and narrow, so the chart runs top to bottom. */
 export const CHART_POSITIONS = ['top', 'bottom', 'left', 'right'];
 export const isSideways = (pos) => pos === 'left' || pos === 'right';
@@ -73,6 +76,7 @@ export function loadView(storage) {
     chart: CHART_PICKS.includes(s.chart) ? s.chart : VIEW_DEFAULTS.chart,
     split: Number.isFinite(s.split) ? Math.min(0.7, Math.max(0.2, s.split)) : VIEW_DEFAULTS.split,
     pos: CHART_POSITIONS.includes(s.pos) ? s.pos : VIEW_DEFAULTS.pos,
+    side: Number.isFinite(s.side) ? clampSide(s.side) : VIEW_DEFAULTS.side,
   };
 }
 
