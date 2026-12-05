@@ -40,6 +40,9 @@ cp "$WORK/icon.icns" "$APP/Contents/Resources/applet.icns"
 # Newer macOS prefers the asset catalog (default script icon) over applet.icns: drop it.
 rm -f "$APP/Contents/Resources/Assets.car"
 plutil -remove CFBundleIconName "$APP/Contents/Info.plist" 2>/dev/null || true
+# osacompile leaves no bundle identifier, so macOS can't list the app under
+# Privacy & Security > Files and Folders, and it can't be allowed to read the project folder.
+plutil -replace CFBundleIdentifier -string "com.jitoo.team" "$APP/Contents/Info.plist"
 # Changing the bundle breaks osacompile's ad-hoc signature: re-sign it (ad hoc, local only).
 codesign --force --deep --sign - "$APP" 2>/dev/null
 touch "$APP"   # make Finder pick up the new icon
