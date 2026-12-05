@@ -9,7 +9,11 @@ let impl;
 function load() {
   const path = `${ROOT}/scripts/app-main.js`;
   const source = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
-  if (!source || source.isNil()) throw new Error(`Cannot read ${path}`);
+  if (!source || source.isNil()) {
+    throw new Error(`Cannot read ${path}\n\nIf the project is in Desktop, Documents or Downloads, macOS may be blocking this app: `
+      + 'allow Jitoo Team in System Settings › Privacy & Security › Files and Folders, or move the project to another folder '
+      + 'and run "npm run desktop-app" there.');
+  }
   // Direct eval: app-main.js sees ROOT and returns its handlers.
   return eval(`${source.js}\n;({ run, reopen });`);
 }

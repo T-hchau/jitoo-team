@@ -40,9 +40,10 @@
         <span id="account" class="account"></span>
         <div class="side-foot-row">
           <div class="zoom" role="group" aria-label="Text size">
-            <button type="button" id="zoom-out" class="btn ghost" title="Smaller text (⌘−)" aria-label="Smaller text">A−</button>
+            <span class="zoom-label" aria-hidden="true">Text size</span>
+            <button type="button" id="zoom-out" class="btn ghost zoom-step small" title="Smaller text (⌘−)" aria-label="Smaller text">A</button>
             <button type="button" id="zoom-reset" class="btn ghost zoom-level" title="Reset text size (⌘0)">100%</button>
-            <button type="button" id="zoom-in" class="btn ghost" title="Larger text (⌘+)" aria-label="Larger text">A+</button>
+            <button type="button" id="zoom-in" class="btn ghost zoom-step big" title="Larger text (⌘+)" aria-label="Larger text">A</button>
           </div>
           <span id="server-status" class="conn">connecting</span>
         </div>

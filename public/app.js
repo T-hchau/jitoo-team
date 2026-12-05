@@ -7,7 +7,7 @@ import { renderCards, renderFilters, renderStart } from './sidebar.js';
 import { createInspector, cardBeside } from './inspector.js';
 import { renderChartPane, renderOne, renderTiles } from './dashboard.js';
 import { tickDurations } from './dom.js';
-import { CHART_ZOOM, SPLIT_KEYS, SPLIT_RANGE, chartFraction, clampSide, dividerShift, isSideways, loadView, modeOf, pickChart, saveView, stepChartZoom } from './layout.js';
+import { CHART_ZOOM, SPLIT_KEYS, SPLIT_RANGE, chartFraction, clampSide, dividerShift, isSideways, kindsOf, loadView, modeOf, pickChart, saveView, stepChartZoom } from './layout.js';
 import { setupZoom, termFontSize } from './zoom.js';
 import { pickFolder } from './folder-picker.js';
 import { botMarkup } from './bot.js';
@@ -232,7 +232,13 @@ function renderBotView(list) {
   chartZoomEl.hidden = chartDirEl.hidden = !full;
   for (const b of chartDirEl.querySelectorAll('[data-dir]')) b.setAttribute('aria-pressed', String(b.dataset.dir === chartDir));
   chartZoomLevel.textContent = `${Math.round(chartZoom * 100)}%`;
-  for (const b of chartZoomEl.querySelectorAll('[data-zoom]')) b.disabled = b.dataset.zoom === 'in' ? chartZoom >= CHART_ZOOM.max : chartZoom <= CHART_ZOOM.min;
+  // No feature flow and no project graph: the chart tools have nothing to act on. "Back to terminal" stays usable.
+  const noChart = kindsOf(session.charts).length === 0;
+  for (const b of chartPos.querySelectorAll('[data-pos]')) b.disabled = noChart;
+  for (const b of chartDirEl.querySelectorAll('[data-dir]')) b.disabled = noChart;
+  chartFitBtn.disabled = noChart;
+  chartFullBtn.disabled = noChart && !full;
+  for (const b of chartZoomEl.querySelectorAll('[data-zoom]')) b.disabled = noChart || (b.dataset.zoom === 'in' ? chartZoom >= CHART_ZOOM.max : chartZoom <= CHART_ZOOM.min);
   // Loops, hubs and crossings of the project graph: shown with the big chart.
   const notes = full && kind === 'project' ? designNotes(session.charts.project.flow) : null;
   chartNotes.hidden = !notes;

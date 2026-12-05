@@ -7,6 +7,15 @@ APP="$HOME/Desktop/Jitoo Team.app"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# 0. An app opened from Finder gets a bare PATH, without what ~/.zshrc adds (nvm, fnm, Volta...).
+#    Save the folders where this Terminal finds node and claude; scripts/launch.sh adds them back.
+NODE_BIN="$(command -v node || true)"
+CLAUDE_BIN="$(command -v claude || true)"
+[[ -n "$NODE_BIN" ]] || { echo "node was not found on your PATH. Install Node.js 22 or newer, then run this again." >&2; exit 1; }
+[[ -n "$CLAUDE_BIN" ]] || echo "Warning: claude was not found on your PATH. Install Claude Code, then run this again." >&2
+mkdir -p "$ROOT/data"
+print -r -- "${NODE_BIN:h}${CLAUDE_BIN:+:${CLAUDE_BIN:h}}" > "$ROOT/data/path"
+
 # 1. Icon: scale the saved 1024px PNG to every size macOS wants, then build an .icns.
 cp "$ROOT/scripts/icon.png" "$WORK/icon.png"
 mkdir "$WORK/icon.iconset"

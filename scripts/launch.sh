@@ -4,6 +4,15 @@
 # about 10 seconds after its last tab closes.
 set -u
 ROOT="${0:A:h:h}"
+# Opened from Finder, the app gets a bare PATH: add back where `npm run desktop-app` found node and claude.
+[[ -f "$ROOT/data/path" ]] && PATH="$(tr -d '\n' < "$ROOT/data/path"):$PATH"
+export PATH
+for tool in node claude; do
+  command -v "$tool" >/dev/null || {
+    echo "Jitoo Team can't find $tool. In Terminal, run: cd '$ROOT' && npm run desktop-app" >&2
+    exit 1
+  }
+done
 # Port: $PORT if set, else the number saved in data/port, else 7420.
 [[ -z "${PORT:-}" && -f "$ROOT/data/port" ]] && PORT="$(tr -d '[:space:]' < "$ROOT/data/port")"
 PORT="${PORT:-7420}"

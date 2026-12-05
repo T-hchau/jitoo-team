@@ -23,6 +23,7 @@ import { activitySource } from './src/status/sources/activity.js';
 import { flowSource } from './src/status/sources/flow.js';
 import { filesSource } from './src/status/sources/files.js';
 import { statuslineSource } from './src/status/sources/statusline.js';
+import { providerOf, settingsEnv } from './src/provider.js';
 import { tokensSource } from './src/status/sources/tokens.js';
 import { replySource } from './src/status/sources/reply.js';
 import { questionSource } from './src/status/sources/question.js';
@@ -49,14 +50,17 @@ const STATUSLINE_TOKEN_REFRESH_MS = 5000;
 /** Grace period before auto-stop, long enough to survive a page reload. */
 const AUTO_STOP_MS = 10_000;
 
-/** The user's statusLine from ~/.claude/settings.json (read only), or null. */
-function readUserStatusLine() {
+/** The text of ~/.claude/settings.json (read only), or '' when missing. */
+function readUserSettings() {
   try {
-    return userStatusLineFrom(readFileSync(join(homedir(), '.claude', 'settings.json'), 'utf8'));
+    return readFileSync(join(homedir(), '.claude', 'settings.json'), 'utf8');
   } catch {
-    return null;
+    return '';
   }
 }
+
+/** The user's statusLine from ~/.claude/settings.json, or null. */
+const readUserStatusLine = () => userStatusLineFrom(readUserSettings());
 
 /** Default launcher: `claude` with per-pane hooks and statusline reporting back to this server. */
 export function claudeLauncher(command) {
@@ -112,6 +116,9 @@ export function startServer({
   const server = createServer();
   const getPort = () => server.address().port;
   const store = new StatusStore(SOURCES);
+  // Foundry, Bedrock, Vertex and API keys have no 5h / 7d limits: the usage line names the provider instead.
+  const provider = providerOf(process.env, settingsEnv(readUserSettings()));
+  if (provider) store.account.provider = provider;
   const registry = new Registry(registryFile);
 
   manager.on('exit', (id, exitCode) => store.apply({ paneId: id, kind: 'pty-exit', payload: { exitCode } }));

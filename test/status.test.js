@@ -4,7 +4,7 @@ import { StatusStore, INITIAL_PANE } from '../src/status/store.js';
 import { hooksSource, notificationNeedsInput } from '../src/status/sources/hooks.js';
 import { ptySource } from '../src/status/sources/pty.js';
 import { statuslineSource } from '../src/status/sources/statusline.js';
-import { ACCOUNT_WIDGETS, PANE_WIDGETS, compact, formatReset, meterLevel } from '../public/widgets.js';
+import { ACCOUNT_WIDGETS, PANE_WIDGETS, compact, formatReset, meterLevel, shortReset } from '../public/widgets.js';
 import { tokensSource } from '../src/status/sources/tokens.js';
 
 test('compact number formatting', () => {
@@ -72,11 +72,67 @@ test('pane widgets render status, context and model', () => {
   assert.equal(render(PANE_WIDGETS, { status: 'exited', exitCode: 1 }).status, '■ exited (1)');
 });
 
-test('account widgets show — until data arrives', () => {
-  assert.deepEqual(render(ACCOUNT_WIDGETS, {}), { 'five-hour': '5h —', 'seven-day': '7d —' });
-  assert.deepEqual(render(ACCOUNT_WIDGETS, { fiveHour: { usedPct: 41.6 }, sevenDay: { usedPct: 18 } }), {
-    'five-hour': '5h 42%', 'seven-day': '7d 18%',
+/** An account widget as it reads on screen: tag, value, note (null when it doesn't show). */
+const lines = (state) => Object.fromEntries(ACCOUNT_WIDGETS.map((w) => {
+  const text = w.render(state);
+  return [w.id, text ? [w.tag?.(state), text, w.note?.(state)].filter(Boolean).join(' ') : null];
+}));
+const accountWidget = Object.fromEntries(ACCOUNT_WIDGETS.map((w) => [w.id, w]));
+
+test('account widgets: a subscription shows 5h / 7d, with — until data arrives', () => {
+  assert.deepEqual(lines({}), { 'five-hour': '5h —', 'seven-day': '7d —', spend: null, provider: null });
+  assert.deepEqual(lines({ fiveHour: { usedPct: 41.6 }, sevenDay: { usedPct: 18 } }), {
+    'five-hour': '5h 42%', 'seven-day': '7d 18%', spend: null, provider: null,
   });
+  assert.equal(accountWidget['five-hour'].hint({}), '5-hour limit: known after the first reply');
+  assert.equal(accountWidget['seven-day'].hint({ sevenDay: { usedPct: 18 } }), '7-day limit: 18% used');
+});
+
+test('account widgets: the reset is a short note, the full time is the hover hint', () => {
+  const soon = Date.now() + 60_000;
+  const state = { fiveHour: { usedPct: 13, resetsAt: soon } };
+  assert.match(accountWidget['five-hour'].note(state), /^↻ \d{1,2}:\d{2}/);
+  assert.match(accountWidget['five-hour'].hint(state), /^5-hour limit: 13% used, resets /);
+  assert.equal(accountWidget['five-hour'].note({ fiveHour: { usedPct: 13 } }), null);
+  // Later this week: the weekday. Further out: the date, so "Fri" never means a Friday weeks away.
+  const now = new Date(2026, 11, 5, 9, 0); // Sat Dec 5
+  assert.equal(shortReset(new Date(2026, 11, 9, 9, 0).getTime(), now), 'Wed');
+  assert.equal(shortReset(new Date(2026, 11, 25, 9, 0).getTime(), now), 'Dec 25');
+  assert.equal(shortReset('nonsense', now), '');
+});
+
+test('account widgets: a provider without limits shows its name and this run\'s cost, not 5h / 7d', () => {
+  assert.deepEqual(lines({ provider: 'Foundry' }), { 'five-hour': null, 'seven-day': null, spend: null, provider: 'Foundry — this run' });
+  assert.equal(lines({ provider: 'API key', costs: { a: 1.2, b: 2.004 } }).provider, 'API key ≈$3.20 this run');
+  assert.equal(lines({ provider: 'API key', costs: { a: 140.4 } }).provider, 'API key ≈$140 this run');
+  assert.match(accountWidget.provider.hint({ provider: 'Foundry' }), /^Foundry: no plan limits/);
+  // Real limits win: an API key set beside a subscription login still shows the subscription's windows.
+  assert.deepEqual(lines({ provider: 'API key', fiveHour: { usedPct: 5 } }), {
+    'five-hour': '5h 5%', 'seven-day': '7d —', spend: null, provider: null,
+  });
+});
+
+test('account widgets: a gateway spend limit shows dollars when sent, else the %', () => {
+  assert.deepEqual(lines({ spend: { usedPct: 40, usedUsd: 40, limitUsd: 100, period: 'monthly' } }), {
+    'five-hour': null, 'seven-day': null, spend: 'Spend $40 / $100', provider: null,
+  });
+  assert.equal(lines({ spend: { usedPct: 12.4 } }).spend, 'Spend 12%');
+  assert.equal(accountWidget.spend.hint({ spend: { usedPct: 40, period: 'monthly' } }), 'Spend limit (monthly): 40% used');
+  assert.equal(accountWidget.spend.meter({ spend: { usedPct: 40 } }), 40);
+});
+
+test('statusline: spend limit per account; costs per bot only when a provider is set', () => {
+  const store = new StatusStore([statuslineSource]);
+  store.apply(sl('a', { cost: { total_cost_usd: 1.5 }, rate_limits: { spend_limit: { used_percentage: 40, resets_at: 1764252000, used_usd: 40, limit_usd: 100, period: 'monthly' } } }));
+  assert.deepEqual(store.account, { spend: { usedPct: 40, resetsAt: 1764252000, usedUsd: 40, limitUsd: 100, period: 'monthly' } });
+
+  const foundry = new StatusStore([statuslineSource]);
+  foundry.account.provider = 'Microsoft Foundry';
+  foundry.apply(sl('a', { cost: { total_cost_usd: 1.5 } }));
+  foundry.apply(sl('b', { cost: { total_cost_usd: 0.25 } }));
+  foundry.apply(sl('a', { cost: { total_cost_usd: 2 } }));
+  foundry.apply(sl('b', { cost: { total_cost_usd: 'x' } }));
+  assert.deepEqual(foundry.account.costs, { a: 2, b: 0.25 });
 });
 
 test('gauges: context and limits expose a percentage, status sits in the pane header', () => {

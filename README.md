@@ -44,6 +44,28 @@ Open **Jitoo Team.app**. It starts Jitoo Team and shows the dashboard in its own
 
 Quit the app (⌘Q) to stop everything. Your sessions pause, and you can resume them the next time you open it.
 
+### If the app doesn't open
+
+- **"Jitoo Team could not start"**: an app opened from Finder doesn't read `~/.zshrc`, so it may not find `node` installed with nvm, fnm or Volta. `npm run desktop-app` saves where your Terminal finds `node` and `claude`, so run it again from the project folder (if macOS won't replace the app, drag the old one to the Trash first). If it still fails, the alert names the log file: `data/server.log`.
+- **"Jitoo Team could not load"**: macOS protects Desktop, Documents and Downloads. If you cloned the project there, allow Jitoo Team in **System Settings › Privacy & Security › Files and Folders**, or move the project somewhere else (such as `~/Code`) and run `npm run desktop-app` again.
+
+### Microsoft Foundry, Amazon Bedrock, Google Vertex AI or an API key
+
+The app doesn't read `~/.zshrc`, so provider settings exported there (such as `CLAUDE_CODE_USE_FOUNDRY`) never reach the bots it starts. Put them in the `env` block of `~/.claude/settings.json` instead; Claude Code applies that block to every session, however it is started:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_USE_FOUNDRY": "1",
+    "ANTHROPIC_FOUNDRY_RESOURCE": "your-resource-name"
+  }
+}
+```
+
+Add your key (`ANTHROPIC_FOUNDRY_API_KEY`) the same way, or sign in with `az login`. Then quit and reopen the app.
+
+The usage line in the bot list fits your account: **5h** and **7d** limits on a Pro, Max or Ultra plan, your spend limit behind a company gateway, or the provider's name and an estimate of what this run's bots cost on Foundry, Bedrock, Vertex or an API key.
+
 ### If port 7420 is already in use
 
 Jitoo Team runs on port 7420, on your own Mac only. If another app already uses that port, pick a different one:

@@ -61,8 +61,11 @@ button, input { font: inherit; color: inherit; }
 .btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 color-mix(in srgb, var(--working) 55%, black); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
-.account { display: flex; flex-direction: column; gap: 4px; }
-.account .widget { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.account { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.account .widget { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: default; }
+.account .widget-tag { padding: 1px 6px; border-radius: 5px; background: var(--line-soft); color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: 0.02em; }
+.account .meter { width: 36px; height: 6px; background: var(--line); }
+.account .widget-note { color: var(--faint); font-size: 11px; font-weight: 600; }
 
 /* "N need you": hidden until a bot is waiting. */
 .attention {
@@ -84,9 +87,15 @@ button, input { font: inherit; color: inherit; }
 /* Zoom changes text size only: the overview and history text (sized in em from here) and the
    terminal font (set in JS). Bars, buttons, spacing, card widths and bots stay as they are. */
 .history { font-size: calc(13px * var(--zoom, 1)); }
-.zoom { display: flex; align-items: center; background: var(--term); border-radius: 999px; padding: 2px; }
-.zoom .btn { padding: 4px 9px; }
-.zoom-level { min-width: 48px; font-variant-numeric: tabular-nums; }
+/* Text size: a quiet label so it reads as a control; small "A" shrinks, big "A" grows. */
+.zoom { display: flex; align-items: center; gap: 2px; }
+.zoom-label { margin-right: 2px; color: var(--faint); font-size: 11px; font-weight: 700; }
+.zoom .btn { padding: 3px 9px; color: var(--muted); }
+.zoom .btn:hover:not(:disabled) { background: var(--raise); }
+.zoom-step { width: 30px; padding-inline: 0 !important; line-height: 1; font-weight: 800; }
+.zoom-step.small { font-size: 11px; }
+.zoom-step.big { font-size: 16px; }
+.zoom-level { min-width: 46px; font-variant-numeric: tabular-nums; font-size: 12px; }
 
 /* ── Meters (plan limits) ──────────────────────────────── */
 .meter { position: relative; display: inline-block; width: 52px; height: 8px; border-radius: 4px; background: var(--term); overflow: hidden; flex: none; }
